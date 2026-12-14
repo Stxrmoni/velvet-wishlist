@@ -2257,27 +2257,16 @@ export default function App() {
           return;
         }
 
-        let found = null;
+        let joined = null;
         try {
-          found = await pb.collection('boards').getFirstListItem(`code = "${code}"`, {
-            expand: 'members',
-          });
-        } catch {
-          setModalError(`No board found with code "${code}".`);
+          joined = await pb.send('/api/velvet/join', { method: 'POST', body: { code } });
+        } catch (err) {
+          setModalError(err?.status === 404 ? `No board found with code "${code}".` : getErrorMessage(err));
           setModalSubmitting(false);
           return;
         }
 
-        const currentMemberIds = Array.isArray(found.members) ? found.members : [];
-        let updatedBoard = found;
-
-        if (!currentMemberIds.includes(user.id)) {
-          updatedBoard = await pb.collection('boards').update(
-            found.id,
-            { members: [...currentMemberIds, user.id] },
-            { expand: 'members' }
-          );
-        }
+        const updatedBoard = await pb.collection('boards').getOne(joined.id, { expand: 'members' });
 
         setBoards((prev) =>
           prev.some((b) => b.id === updatedBoard.id)
