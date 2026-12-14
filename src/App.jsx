@@ -1107,7 +1107,7 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
   };
 
   return (
-    <div style={{ borderColor: 'var(--vw-border)' }} className="shrink-0 border-b px-4 py-2 text-xs">
+    <div className="shrink-0 px-5 pt-3 text-xs">
       <button
         type="button"
         aria-expanded={open}
@@ -1248,11 +1248,11 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
         type="button"
         onClick={() => setOpen(true)}
         style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
-        className="shrink-0 w-full border-t px-3 py-3 flex items-center gap-2 text-left cursor-pointer active:opacity-80"
+        className="shrink-0 w-full border-t px-4 py-2.5 flex items-center gap-2.5 text-left cursor-pointer active:opacity-80"
       >
-        <MessageCircle style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0" />
+        <MessageCircle style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />
         <span className="flex-1 min-w-0">
-          <span className="block text-xs font-semibold">Chat about {aboutName}'s gifts</span>
+          <span className="block text-sm font-medium">Chat about {aboutName}'s gifts</span>
           <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] truncate">
             {last
               ? `${last.author === currentUserId ? 'You' : memberNames[last.author] || 'Former member'}: ${last.text}`
@@ -1443,6 +1443,7 @@ const GiftColumn = memo(function GiftColumn({
   const [editingItemId, setEditingItemId] = useState('');
   const [photo, setPhoto] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [splitOpenId, setSplitOpenId] = useState('');
   const addFormRef = useRef(null);
   useEffect(() => {
     if (adding) addFormRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -1666,87 +1667,45 @@ const GiftColumn = memo(function GiftColumn({
     }
   };
 
-  const headerHighlighted = isOwnList || isManagerOfKid;
+  const headerHighlighted = false; // calm, uniform headers: no filled colour band
 
   return (
     <section
       style={{
-        backgroundColor: 'var(--vw-surface)',
+        backgroundColor: 'var(--vw-card)',
         borderColor: bdayInfo?.isToday ? '#F59E0B' : 'var(--vw-border)',
         borderRadius: 'var(--vw-r-card)',
       }}
-      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border shadow-sm flex flex-col max-h-[calc(100dvh-155px)] overflow-hidden backdrop-blur-xs ${
+      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border flex flex-col max-h-[calc(100dvh-125px)] overflow-hidden ${
         bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
       }`}
     >
       <div
-        style={
-          headerHighlighted
-            ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderColor: 'var(--vw-border)' }
-            : { backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
-        }
-        className="px-4 py-3.5 border-b space-y-2"
+        style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }}
+        className="px-5 pt-5 pb-3 border-b space-y-1.5"
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <h2 className="font-semibold text-base flex items-center gap-1.5">
-              {isKid && <Baby className="w-4 h-4 opacity-85" />}
-              <span>{member.name}</span>
-              {bdayInfo?.isToday && (
-                <span className="inline-flex items-center gap-1 text-amber-400 animate-pulse" title="Birthday Today!">
-                  <Sparkles className="w-4 h-4" />
-                </span>
-              )}
-            </h2>
-
-            {isKid && (
-              <span
-                style={
-                  headerHighlighted
-                    ? { backgroundColor: 'rgba(255,255,255,0.18)', color: '#FFFFFF' }
-                    : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
-                }
-                className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-transparent"
-              >
-                {isManagerOfKid ? 'Kid · Managed by You' : 'Kid Account'}
-              </span>
-            )}
-
-            <span
-              style={
-                headerHighlighted
-                  ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }
-                  : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-muted)', borderColor: 'var(--vw-border)' }
-              }
-              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-transparent"
-            >
-              <Cake className="w-3 h-3" />
-              <span>{member.birthday}</span>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-semibold text-xl flex items-center gap-2 min-w-0">
+            {isKid && <Baby style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />}
+            <span className="truncate">{isOwnList ? 'Your list' : member.name}</span>
+          </h2>
+          {(bdayInfo?.isToday || bdayInfo?.isSoon) && (
+            <span className="text-xs font-medium text-amber-600 shrink-0">
+              {bdayInfo.isToday ? 'Birthday today' : `Birthday in ${bdayInfo.daysUntil} ${bdayInfo.daysUntil === 1 ? 'day' : 'days'}`}
             </span>
-
-            {bdayInfo?.isToday && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
-                <Sparkles className="w-3 h-3" />
-                <span>Birthday Today!</span>
-              </span>
-            )}
-
-            {bdayInfo?.isSoon && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-300">
-                In {bdayInfo.daysUntil} {bdayInfo.daysUntil === 1 ? 'day' : 'days'}
-              </span>
-            )}
-          </div>
+          )}
         </div>
 
         <div className="flex items-center justify-between gap-2 text-xs">
-          <p className={headerHighlighted ? 'text-white/80' : 'opacity-70'}>
+          <p style={{ color: 'var(--vw-muted)' }}>
             {visibleItems.length} {visibleItems.length === 1 ? 'idea' : 'ideas'}
             {(() => {
               const sale = visibleItems.filter((i) => typeof i.currentPrice === 'number' && i.currentPrice > 0 && i.originalPrice > i.currentPrice).length;
-              return sale > 0 ? <span className={`font-semibold ${headerHighlighted ? "text-emerald-300" : "text-emerald-700"}`}> · {sale} on sale</span> : null;
+              return sale > 0 ? <span style={{ color: 'var(--vw-good)' }} className="font-medium"> · {sale} on sale</span> : null;
             })()}
-            {isOwnList ? ' · Your List' : isKid ? ` · ${member.name}'s List` : ''}
+            {isSpoilerProtectedForMe ? ' · claims hidden' : ''}
+            {isKid ? ` · ${isManagerOfKid ? 'child you manage' : 'child'}` : ''}
+            {!isOwnList && member.birthday && !(bdayInfo?.isToday || bdayInfo?.isSoon) ? ` · ${member.birthday}` : ''}
           </p>
 
           <div className="flex items-center gap-1.5">
@@ -1760,8 +1719,8 @@ const GiftColumn = memo(function GiftColumn({
                 }}
                 style={
                   selectMode
-                    ? { backgroundColor: '#F59E0B', color: '#1F2937' }
-                    : { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
+                    ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }
+                    : { color: 'var(--vw-muted)' }
                 }
                 className="px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
               >
@@ -1774,7 +1733,7 @@ const GiftColumn = memo(function GiftColumn({
               style={
                 headerHighlighted
                   ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
-                  : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+                  : { color: 'var(--vw-muted)' }
               }
               className={`relative items-center gap-1 px-2 py-1 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
             >
@@ -1800,7 +1759,7 @@ const GiftColumn = memo(function GiftColumn({
         </div>
 
         {selectMode && canEditColumnItems && (
-          <div className="pt-1 flex items-center justify-between gap-2 text-xs bg-black/20 px-2.5 py-1.5 rounded-xl">
+          <div style={{ backgroundColor: 'var(--vw-surface)' }} className="pt-1 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-xl">
             <button
               type="button"
               onClick={() =>
@@ -1808,7 +1767,7 @@ const GiftColumn = memo(function GiftColumn({
                   selectedIds.length === visibleItems.length ? [] : visibleItems.map((i) => i.id)
                 )
               }
-              className="text-[11px] underline text-white/90 cursor-pointer"
+              className="text-[11px] underline cursor-pointer"
             >
               {selectedIds.length === visibleItems.length ? 'Clear All' : 'Select All'}
             </button>
@@ -1827,7 +1786,8 @@ const GiftColumn = memo(function GiftColumn({
                   <button
                     type="button"
                     onClick={() => setConfirmBulkDelete(false)}
-                    className="px-2 py-1 rounded-lg bg-white/20 text-white text-[11px] cursor-pointer"
+                    style={{ backgroundColor: 'var(--vw-card)' }}
+                    className="px-2 py-1 rounded-lg text-[11px] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1850,23 +1810,6 @@ const GiftColumn = memo(function GiftColumn({
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
       <ColumnProfile member={member} canEdit={isOwnList || isManagerOfKid} onSave={onSaveProfile} />
 
-      {isSpoilerProtectedForMe && (
-        <div
-          style={{
-            backgroundColor: 'var(--vw-card)',
-            borderColor: 'var(--vw-border)',
-            color: 'var(--vw-text)',
-            borderRadius: 'var(--vw-r-inner)',
-          }}
-          className="mx-3 mt-2 px-2.5 py-1.5 border text-[11px] flex items-center gap-1.5"
-        >
-          <EyeOff style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5 shrink-0" />
-          <span>
-            <strong>Spoiler shield on</strong> · claims and secret ideas are hidden from you
-          </span>
-        </div>
-      )}
-
       {columnError && (
         <div className="mx-3 mt-3 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600 flex items-center justify-between gap-2">
           <span>{columnError}</span>
@@ -1881,7 +1824,7 @@ const GiftColumn = memo(function GiftColumn({
         </div>
       )}
 
-      <div className="p-3 space-y-2.5">
+      <div className="p-4 space-y-3">
         {visibleItems.length === 0 ? (
           <div
             style={{
@@ -1929,9 +1872,8 @@ const GiftColumn = memo(function GiftColumn({
                   backgroundColor: 'var(--vw-card)',
                   borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
                   borderRadius: 'var(--vw-r-inner)',
-                  boxShadow: hasPriceDrop ? 'inset 4px 0 0 #059669' : undefined,
                 }}
-                className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-75' : 'shadow-xs'} ${
+                className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-70' : ''} ${
                   isSelected ? 'ring-2 ring-amber-400/50' : ''
                 }`}
               >
@@ -2066,7 +2008,7 @@ const GiftColumn = memo(function GiftColumn({
                   <>
                     <div
                       onClick={selectMode && canEditColumnItems ? () => toggleSelectId(item.id) : undefined}
-                      className={`p-3.5 ${selectMode && canEditColumnItems ? 'cursor-pointer' : ''}`}
+                      className={`p-4 ${selectMode && canEditColumnItems ? 'cursor-pointer' : ''}`}
                     >
                       <div className="flex items-start gap-2.5">
                         {selectMode && canEditColumnItems && (
@@ -2099,13 +2041,13 @@ const GiftColumn = memo(function GiftColumn({
                           {((item.isMostWanted && !item.isSecret) || newIds?.has(item.id)) && (
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
                               {item.isMostWanted && !item.isSecret && (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600">
                                   <Star className="w-3 h-3 fill-current" />
                                   Most wanted
                                 </span>
                               )}
                               {newIds?.has(item.id) && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600">
                                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                                   New
                                 </span>
@@ -2189,50 +2131,19 @@ const GiftColumn = memo(function GiftColumn({
                       )}
 
                       {!isSpoilerProtectedForMe && (summary.myClaim || summary.others.length > 0) && (
-                        <div style={{ borderColor: 'var(--vw-border)' }} className="mt-2.5 pt-2 border-t space-y-1.5">
-                          <div style={{ color: 'var(--vw-muted)' }} className="flex items-center justify-between text-[11px]">
-                            <span className="font-medium">Split Status:</span>
-                            <span>{formatRemainingFraction(summary.remainingUnits)}</span>
-                          </div>
-                          <div
-                            style={{ backgroundColor: 'var(--vw-surface)' }}
-                            className="w-full h-1.5 rounded-full overflow-hidden"
-                          >
-                            <div
-                              style={{
-                                width: `${Math.min(100, Math.round(summary.claimedUnits / 100))}%`,
-                                backgroundColor: 'var(--vw-accent)',
-                              }}
-                              className="h-full transition-all duration-300"
-                            />
-                          </div>
-                          <div className="flex flex-wrap gap-1">
-                            {summary.myClaim && (
-                              <span
-                                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md"
-                              >
-                                You: {denomLabel(summary.myClaim.denom)}
-                              </span>
-                            )}
-                            {summary.others.map((c) => (
-                              <span
-                                key={`${c.userId}-${c.denom}`}
-                                style={{ backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)' }}
-                                className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-md"
-                              >
-                                {c.by}: {denomLabel(c.denom)}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
+                        <p style={{ color: 'var(--vw-muted)' }} className="mt-3 text-xs">
+                          {[
+                            summary.myClaim && `You: ${denomLabel(summary.myClaim.denom)}`,
+                            ...summary.others.map((c) => `${c.by}: ${denomLabel(c.denom)}`),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                          {!summary.isFullyClaimed && ` · ${formatRemainingFraction(summary.remainingUnits)}`}
+                        </p>
                       )}
                     </div>
 
-                    <div
-                      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
-                      className="px-3.5 py-2.5 border-t space-y-2"
-                    >
+                    <div className="px-4 pb-4 space-y-2">
                       {canEditColumnItems ? (
                         confirmDeleteId === item.id ? (
                           <div className="flex items-center justify-between gap-2 text-xs">
@@ -2261,12 +2172,12 @@ const GiftColumn = memo(function GiftColumn({
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-5">
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => startEditing(item)}
-                              style={{ color: 'var(--vw-text)' }}
+                              style={{ color: 'var(--vw-muted)' }}
                               className="text-xs hover:opacity-80 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -2279,7 +2190,7 @@ const GiftColumn = memo(function GiftColumn({
                                 onClick={() => toggleMostWanted(item)}
                                 aria-pressed={Boolean(item.isMostWanted)}
                                 className={`text-xs disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer ${
-                                  item.isMostWanted ? 'text-amber-600 font-semibold' : 'opacity-75 hover:opacity-100'
+                                  item.isMostWanted ? 'text-amber-600 font-semibold' : 'text-(--vw-muted) hover:opacity-80'
                                 }`}
                               >
                                 <Star className={`w-3.5 h-3.5 ${item.isMostWanted ? 'fill-current' : ''}`} />
@@ -2290,7 +2201,7 @@ const GiftColumn = memo(function GiftColumn({
                               type="button"
                               disabled={isBusy}
                               onClick={() => setConfirmDeleteId(item.id)}
-                              className="text-xs text-rose-600 hover:text-rose-700 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                              className="text-xs text-rose-600/80 hover:text-rose-700 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer ml-auto"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                               <span>Remove</span>
@@ -2364,40 +2275,60 @@ const GiftColumn = memo(function GiftColumn({
                               Fully Claimed
                             </div>
                           ) : (
-                            <div className="flex items-center gap-1">
-                              {[
-                                { denom: 1, label: 'Full' },
-                                { denom: 2, label: 'Half' },
-                                { denom: 3, label: 'Third' },
-                                { denom: 4, label: 'Quarter' },
-                              ].map((opt) => {
-                                const canTake = summary.availableDenoms.includes(opt.denom);
-                                return (
+                            <div className="space-y-2">
+                              <div className="flex items-center gap-3">
+                                {summary.availableDenoms.includes(1) && (
                                   <button
-                                    key={opt.denom}
                                     type="button"
-                                    disabled={!canTake || isBusy}
-                                    onClick={() => runItemAction(item.id, () => onClaimShare(item, opt.denom))}
-                                    style={
-                                      canTake
-                                        ? {
-                                            backgroundColor: 'var(--vw-accent)',
-                                            color: 'var(--vw-on-accent)',
-                                            borderRadius: 'var(--vw-r-btn)',
-                                          }
-                                        : {
-                                            backgroundColor: 'var(--vw-card)',
-                                            color: 'var(--vw-muted)',
-                                            borderRadius: 'var(--vw-r-btn)',
-                                            opacity: 0.5,
-                                          }
-                                    }
-                                    className="flex-1 py-1.5 px-1.5 text-[11px] font-medium hover:opacity-90 transition cursor-pointer disabled:cursor-not-allowed"
+                                    disabled={isBusy}
+                                    onClick={() => runItemAction(item.id, () => onClaimShare(item, 1))}
+                                    style={{
+                                      backgroundColor: 'var(--vw-accent)',
+                                      color: 'var(--vw-on-accent)',
+                                      borderRadius: 'var(--vw-r-btn)',
+                                    }}
+                                    className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
                                   >
-                                    {opt.label}
+                                    I'll get this
                                   </button>
-                                );
-                              })}
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setSplitOpenId((cur) => (cur === item.id ? '' : item.id))}
+                                  aria-expanded={splitOpenId === item.id}
+                                  style={{ color: 'var(--vw-muted)' }}
+                                  className="text-xs underline underline-offset-2 cursor-pointer shrink-0"
+                                >
+                                  {summary.availableDenoms.includes(1) ? 'Split it' : 'Take a share'}
+                                </button>
+                              </div>
+                              {splitOpenId === item.id && (
+                                <div className="flex items-center gap-2">
+                                  {[
+                                    { denom: 2, label: 'Half' },
+                                    { denom: 3, label: 'A third' },
+                                    { denom: 4, label: 'A quarter' },
+                                  ].map((opt) => {
+                                    const canTake = summary.availableDenoms.includes(opt.denom);
+                                    return (
+                                      <button
+                                        key={opt.denom}
+                                        type="button"
+                                        disabled={!canTake || isBusy}
+                                        onClick={() => runItemAction(item.id, () => onClaimShare(item, opt.denom))}
+                                        style={{
+                                          borderColor: 'var(--vw-border)',
+                                          color: canTake ? 'var(--vw-text)' : 'var(--vw-muted)',
+                                          borderRadius: 'var(--vw-r-btn)',
+                                        }}
+                                        className="flex-1 py-1.5 text-xs border disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                                      >
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
                           )}
                         </>
@@ -2568,7 +2499,7 @@ const GiftColumn = memo(function GiftColumn({
           type="button"
           onClick={() => setAdding(true)}
           style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
-          className="shrink-0 w-full px-4 py-3 border-t text-sm font-semibold flex items-center justify-between cursor-pointer"
+          className="shrink-0 w-full px-4 py-2.5 border-t text-sm font-medium flex items-center justify-between cursor-pointer"
         >
           <span className="flex items-center gap-2">
             {isOwnList || (isKid && isManagerOfKid) ? (
@@ -2677,6 +2608,7 @@ export default function App() {
       '--vw-border': theme.border,
       '--vw-text': theme.dark ? '#F8FAFC' : '#2C221E',
       '--vw-muted': theme.dark ? '#94A3B8' : '#6B5B51',
+      '--vw-good': theme.dark ? '#6EE7B7' : '#047857',
       '--vw-input': theme.dark ? '#0F172A' : '#FFFFFF',
       '--vw-font': fontObj.family,
       '--vw-r-card': radiusObj.card,
@@ -3646,7 +3578,7 @@ export default function App() {
               {authMode === 'signup' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                       Your Name *
                     </label>
                     <input
@@ -3664,7 +3596,7 @@ export default function App() {
                   </div>
 
                   <div>
-                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                       Your Birthday *
                     </label>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -3702,7 +3634,7 @@ export default function App() {
               )}
 
               <div>
-                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                   Email Address *
                 </label>
                 <input
@@ -3721,7 +3653,7 @@ export default function App() {
               </div>
 
               <div>
-                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                   Password *
                 </label>
                 <input
@@ -3823,7 +3755,7 @@ export default function App() {
             <form onSubmit={handleCreateOrJoinBoard} className="space-y-4">
               {modalTab === 'create' && (
                 <div>
-                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                     Board Name *
                   </label>
                   <input
@@ -3842,7 +3774,7 @@ export default function App() {
               )}
 
               <div>
-                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                   {modalTab === 'create' ? 'Custom Invite Code (Optional)' : 'Board Invite Code *'}
                 </label>
                 <input
@@ -3905,174 +3837,107 @@ export default function App() {
 
       <header
         style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-        className="px-4 py-3 shadow-md sticky top-0 z-20"
+        className="px-4 py-3 sticky top-0 z-20"
       >
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0 max-w-full">
-            <div
-              style={{ backgroundColor: 'var(--vw-accent)' }}
-              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 p-1 shadow-xs"
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
+          <div className="relative flex items-center gap-1.5 min-w-0">
+            <span className="text-lg font-semibold truncate max-w-[60vw] sm:max-w-sm">{currentBoard?.name || 'Boards'}</span>
+            <ChevronDown className="w-4 h-4 opacity-70 shrink-0" />
+            <select
+              value={currentBoard?.id || ''}
+              onChange={(e) => {
+                if (e.target.value === '__NEW__') {
+                  openBoardModal('create');
+                  return;
+                }
+                setActiveBoardId(e.target.value);
+                localStorage.setItem('velvet_active_board_id', e.target.value);
+                requestAnimationFrame(() => scrollToColumn(0));
+              }}
+              aria-label="Switch board"
+              className="absolute inset-0 w-full h-full opacity-0 text-base cursor-pointer"
             >
-              <WishlistIcon className="w-full h-full" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="inline-flex items-center gap-1.5 bg-black/25 px-2.5 py-1 rounded-xl border border-white/15">
-                  <FolderKanban className="w-3.5 h-3.5 text-white/80" />
-                  <select
-                    value={currentBoard?.id || ''}
-                    onChange={(e) => {
-                      if (e.target.value === '__NEW__') {
-                        openBoardModal('create');
-                        return;
-                      }
-                      setActiveBoardId(e.target.value);
-                      localStorage.setItem('velvet_active_board_id', e.target.value);
-                      requestAnimationFrame(() => scrollToColumn(0));
-                    }}
-                    className="bg-transparent text-base sm:text-sm font-semibold text-white focus:outline-none cursor-pointer max-w-[58vw] sm:max-w-xs truncate"
-                  >
-                    {boards.map((b) => (
-                      <option key={b.id} value={b.id} className="bg-neutral-900 text-white">
-                        {b.name}
-                      </option>
-                    ))}
-                    <option value="__NEW__" className="bg-neutral-900 text-emerald-300">
-                      + Create or Join Another Board...
-                    </option>
-                  </select>
-                </div>
-
-                {currentBoard && (!theme.easyMode || showMoreMenu) && (
-                  <button
-                    type="button"
-                    onClick={copyBoardCode}
-                    title="Copy Board Invite Code"
-                    className="inline-flex items-center gap-1.5 text-xs bg-black/25 hover:bg-black/40 text-white/90 px-2.5 py-1 rounded-full border border-white/15 transition cursor-pointer"
-                  >
-                    <span>Code: {currentBoard.code}</span>
-                    {copiedCode ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
-                  </button>
-                )}
-              </div>
-
-              <p className={`text-xs text-white/80 mt-0.5 flex-wrap items-center gap-1.5 ${theme.easyMode && !showMoreMenu ? 'hidden' : 'flex'}`}>
-                <span>
-                  Signed in as <strong className="text-white">{user.name}</strong>
-                </span>
-                {isCurrentUserManager && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.2 rounded-full bg-white/15 text-white">
-                    <ShieldCheck className="w-3 h-3" />
-                    Manager
-                  </span>
-                )}
-                <span>·</span>
-                <span className="inline-flex items-center gap-1">
-                  <Cake className="w-3 h-3 text-white/75" />
-                  {user.birthday}
-                </span>
-              </p>
-            </div>
+              {boards.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+              <option value="__NEW__">Create or join another board...</option>
+            </select>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {theme.easyMode && (
-              <button
-                type="button"
-                onClick={() => setShowMoreMenu((v) => !v)}
-                aria-expanded={showMoreMenu}
-                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-semibold border border-white/15 cursor-pointer"
-              >
-                {showMoreMenu ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5" />}
-                <span>{showMoreMenu ? 'Less' : 'More'}</span>
-              </button>
-            )}
-            {currentBoard && (!theme.easyMode || showMoreMenu) && (
-              <>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowBoardMenu((v) => !v)}
-                    aria-expanded={showBoardMenu}
-                    aria-haspopup="menu"
-                    className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>Board</span>
-                    <ChevronDown className="w-3 h-3 opacity-80" />
-                  </button>
-                  {showBoardMenu && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setShowBoardMenu(false)} />
-                      <div
-                        role="menu"
-                        style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
-                        className="absolute left-0 sm:right-0 sm:left-auto top-full mt-1.5 z-50 min-w-[13rem] border shadow-xl py-1 text-sm"
-                      >
-                        {[
-                          { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
-                          { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
-                          { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
-                        ].map(({ icon: Icon, label, run }) => (
-                          <button
-                            key={label}
-                            type="button"
-                            role="menuitem"
-                            onClick={() => { setShowBoardMenu(false); run(); }}
-                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-black/5 cursor-pointer"
-                          >
-                            <Icon style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </div>
-              </>
-            )}
-
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setShowThemeDrawer(true)}
-              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl font-medium hover:opacity-90 transition cursor-pointer"
+              aria-label="Change theme"
+              className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
             >
-              <Palette className="w-3.5 h-3.5" />
-              <span>Theme</span>
+              <Palette className="w-5 h-5" />
             </button>
-
-            {(!theme.easyMode || showMoreMenu) && (<>
-            <button
-              type="button"
-              onClick={() => openBoardModal('create')}
-              className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Boards</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title="Sign Out"
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white border border-white/15 transition cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className={theme.easyMode ? '' : 'hidden sm:inline'}>Sign Out</span>
-            </button>
-            </>)}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowBoardMenu((v) => !v)}
+                aria-expanded={showBoardMenu}
+                aria-haspopup="menu"
+                aria-label="Menu"
+                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              {showBoardMenu && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowBoardMenu(false)} />
+                  <div
+                    role="menu"
+                    style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
+                    className="absolute right-0 top-full mt-2 z-50 w-64 border shadow-xl py-2 text-sm"
+                  >
+                    <p style={{ color: 'var(--vw-muted)' }} className="px-4 pb-2 text-xs">
+                      {user.name}
+                      {isCurrentUserManager ? ' · manager' : ''}
+                      {user.birthday ? ` · ${user.birthday}` : ''}
+                    </p>
+                    {[
+                      currentBoard && { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
+                      currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
+                      currentBoard && { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
+                      currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
+                      { icon: Plus, label: 'Join or create a board', run: () => openBoardModal('create') },
+                      { icon: LogOut, label: 'Sign out', run: handleSignOut },
+                    ]
+                      .filter(Boolean)
+                      .map(({ icon: Icon, label, run, keepOpen }) => (
+                        <button
+                          key={label}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            if (!keepOpen) setShowBoardMenu(false);
+                            run();
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-black/5 cursor-pointer"
+                        >
+                          <Icon style={{ color: 'var(--vw-muted)' }} className="w-4 h-4" />
+                          {label}
+                        </button>
+                      ))}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       {!dismissedNotice && birthdayNudges.length > 0 && (
         <div
-          style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
-          className="px-4 py-2 text-xs relative z-10 shadow-xs"
+          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+          className="px-4 py-2 text-sm relative z-10 border-b"
         >
           <div className="max-w-7xl mx-auto flex items-start justify-between gap-2">
-            <div className="flex-1 space-y-1.5">
+            <div className="flex-1 space-y-1">
               {birthdayNudges.map((entry) => {
                 const when = entry.info.isToday
                   ? 'is today'
@@ -4084,26 +3949,20 @@ export default function App() {
                     key={entry.member.id}
                     type="button"
                     onClick={() => scrollToColumn(entry.idx)}
-                    className="w-full flex items-center gap-2 bg-black/20 hover:bg-black/30 px-3 py-1.5 rounded-xl text-left cursor-pointer"
+                    className="w-full flex items-center gap-2 py-1 text-left cursor-pointer"
                   >
-                    {entry.info.isToday ? (
-                      <Sparkles className="w-4 h-4 shrink-0" />
-                    ) : (
-                      <Cake className="w-4 h-4 shrink-0" />
-                    )}
+                    <Cake style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0" />
                     <span className="flex-1 min-w-0">
-                      <span className="block font-semibold">
-                        {entry.member.name}'s birthday {when}
-                      </span>
-                      <span className="block opacity-90">
+                      <span className="font-medium">{entry.member.name}'s birthday {when}.</span>{' '}
+                      <span style={{ color: 'var(--vw-muted)' }}>
                         {entry.hasMyGift
-                          ? "You've got something sorted ✓"
+                          ? "You've got something sorted."
                           : entry.info.isToday
-                          ? 'Send them some love 🎉'
-                          : 'Nothing from you yet. Tap to see their list'}
+                          ? 'Send them some love.'
+                          : 'Nothing from you yet.'}
                       </span>
                     </span>
-                    <ChevronRight className="w-4 h-4 shrink-0 opacity-75" />
+                    <ChevronRight style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />
                   </button>
                 );
               })}
@@ -4112,7 +3971,8 @@ export default function App() {
               type="button"
               onClick={() => setDismissedNotice(true)}
               aria-label="Hide birthday reminders for today"
-              className="p-1.5 rounded hover:bg-black/20 cursor-pointer shrink-0"
+              style={{ color: 'var(--vw-muted)' }}
+              className="p-1.5 -mr-1.5 cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -4121,26 +3981,11 @@ export default function App() {
       )}
 
       <div
-        style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
-        className="border-b px-4 py-2.5 relative z-10 backdrop-blur-xs"
+        style={{ borderColor: 'var(--vw-border)' }}
+        className="border-b px-4 relative z-10"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 overflow-x-auto py-0.5">
-            {myColumnIdx !== -1 && activeColumnIdx !== myColumnIdx && (
-              <button
-                type="button"
-                onClick={() => scrollToColumn(myColumnIdx)}
-                style={{
-                  backgroundColor: 'var(--vw-accent)',
-                  color: 'var(--vw-on-accent)',
-                }}
-                className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
-              >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span>My List</span>
-              </button>
-            )}
-
+          <div role="tablist" className="flex items-center gap-6 overflow-x-auto">
             {boardColumns.map((member, idx) => {
               const isMe = !member.isKid && member.id === user.id;
               const isActive = idx === activeColumnIdx;
@@ -4148,33 +3993,24 @@ export default function App() {
               return (
                 <button
                   type="button"
+                  role="tab"
+                  aria-selected={isActive}
                   key={member.id}
                   onClick={() => scrollToColumn(idx)}
-                  style={
-                    isActive
-                      ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
-                      : {
-                          backgroundColor: 'var(--vw-card)',
-                          color: 'var(--vw-text)',
-                          borderColor: 'var(--vw-border)',
-                        }
-                  }
-                  className="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition flex items-center gap-1.5 border cursor-pointer"
+                  style={{
+                    color: isActive ? 'var(--vw-text)' : 'var(--vw-muted)',
+                    borderBottomColor: isActive ? 'var(--vw-accent)' : 'transparent',
+                  }}
+                  className={`shrink-0 py-3 text-[15px] border-b-2 flex items-center gap-1.5 cursor-pointer ${
+                    isActive ? 'font-semibold' : 'font-normal'
+                  }`}
                 >
-                  {member.isKid && <Baby className="w-3.5 h-3.5 opacity-80" />}
-                  <span>{isMe ? `${member.name} (You)` : member.name}</span>
-                  {bday?.isToday && <Sparkles className="w-3.5 h-3.5 text-amber-400" />}
-                  {bday?.isSoon && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-400/25 text-amber-600 dark:text-amber-300">
-                      {bday.daysUntil}d
-                    </span>
+                  <span>{isMe ? 'You' : member.name}</span>
+                  {(bday?.isToday || bday?.isSoon) && (
+                    <span aria-label="Birthday soon" className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
                   )}
-                  <span className={`text-[11px] ${isActive ? 'text-white/80' : 'opacity-65'}`}>
-                    · {member.birthday}
-                  </span>
-                  {isMe && <EyeOff className="w-3 h-3 opacity-80" />}
                   {!isActive && newIdsByColumn[member.id] && (
-                    <span aria-label="New gifts" className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <span aria-label="New gifts" className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
                   )}
                 </button>
               );
@@ -4276,7 +4112,7 @@ export default function App() {
             <div className="p-5 space-y-4">
               <form onSubmit={handleAddKidAccount} className="space-y-3">
                 <div>
-                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1">
                     Child's Name *
                   </label>
                   <input
@@ -4294,7 +4130,7 @@ export default function App() {
                 </div>
 
                 <div>
-                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1">
                     Child's Birthday *
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -4331,7 +4167,7 @@ export default function App() {
 
                 {boardMembers.length > 1 && (
                   <div>
-                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1">
                       Parents
                     </label>
                     <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] mb-1.5">
@@ -4362,7 +4198,7 @@ export default function App() {
 
               {kidProfiles.length > 0 && (
                 <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-3 space-y-2">
-                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium">
                     Kids on This Board ({kidProfiles.length})
                   </p>
                   <div className="space-y-1.5 max-h-72 overflow-y-auto">
@@ -4612,7 +4448,7 @@ export default function App() {
               </button>
 
               <div>
-                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mb-2">
                   Theme Collections
                 </p>
                 <div className="flex flex-wrap gap-1.5 mb-3">
@@ -4689,7 +4525,7 @@ export default function App() {
               </div>
 
               <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
-                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mb-2.5">
                   Font Style
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -4713,7 +4549,7 @@ export default function App() {
               </div>
 
               <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
-                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mb-2.5">
                   Corner Roundness
                 </p>
                 <div className="grid grid-cols-3 gap-2">
@@ -4736,7 +4572,7 @@ export default function App() {
               </div>
 
               <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
-                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mb-2.5">
                   Custom Color Picker
                 </p>
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -4773,7 +4609,7 @@ export default function App() {
 
               <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium">
                     Custom Wallpaper Photo
                   </p>
                   {theme.bgImage && (
@@ -4850,7 +4686,7 @@ export default function App() {
 
             <div className="p-5 space-y-4">
               <div>
-                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mb-2">
                   Switch Active Board
                 </p>
                 <div className="space-y-1.5 max-h-40 overflow-y-auto">
