@@ -126,7 +126,8 @@ def process_cycle(token):
         item_id, title, link = item.get("id"), item.get("title", "Item"), (item.get("link") or "").strip()
         if not item_id or not link.startswith(("http://", "https://")):
             continue
-        current_image = (item.get("imageUrl") or "").strip()
+        # An uploaded photo wins over scraping an image from the product page.
+        current_image = (item.get("imageUrl") or item.get("photo") or "").strip()
         existing_current = item.get("currentPrice") if isinstance(item.get("currentPrice"), (int, float)) and item.get("currentPrice") > 0 else None
         existing_original = item.get("originalPrice") if isinstance(item.get("originalPrice"), (int, float)) and item.get("originalPrice") > 0 else None
         try:

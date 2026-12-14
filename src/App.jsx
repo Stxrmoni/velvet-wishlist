@@ -35,6 +35,13 @@ import {
   Baby,
   Eye,
   Menu,
+  Camera,
+  Gift,
+  Users,
+  Settings2,
+  ChevronUp,
+  ChevronDown,
+  Shirt,
   Star,
   MessageCircle,
   Send,
@@ -546,6 +553,125 @@ function readableOn(hex) {
   return 1.05 / (L + 0.05) >= (L + 0.05) / 0.0592 ? '#FFFFFF' : '#111827';
 }
 
+// Shrink a phone photo before uploading: ~1000px wide JPEG is plenty for a gift card.
+function compressImage(file, maxDim = 1000, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      const scale = Math.min(1, maxDim / Math.max(width, height));
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return reject(new Error('Photo compression is unavailable in this browser.'));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Could not process that photo.'))),
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read that photo.'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+// The picture to show for a gift: an uploaded photo wins over a scraped link image.
+function itemImage(item, thumb = '200x200') {
+  if (item?.photo) return pb.files.getURL(item, item.photo, { thumb });
+  return item?.imageUrl || '';
+}
+
+// PocketBase takes multipart for file uploads; JSON values travel as strings.
+function toFormData(obj) {
+  const fd = new FormData();
+  Object.entries(obj).forEach(([k, v]) => {
+    if (v === undefined) return;
+    if (v instanceof Blob) fd.append(k, v, 'photo.jpg');
+    else if (v === null) fd.append(k, '');
+    else if (typeof v === 'object') fd.append(k, JSON.stringify(v));
+    else fd.append(k, String(v));
+  });
+  return fd;
+}
+
+const PhotoPicker = memo(function PhotoPicker({ file, existingUrl, onPick, onClear, onError }) {
+  const inputRef = useRef(null);
+  const [preview, setPreview] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!file) {
+      setPreview('');
+      return undefined;
+    }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const pick = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setBusy(true);
+    try {
+      onPick(await compressImage(f));
+    } catch (err) {
+      onError?.(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shown = preview || existingUrl;
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        aria-label={shown ? 'Change photo' : 'Add a photo'}
+        style={{
+          backgroundColor: 'var(--vw-input)',
+          borderColor: 'var(--vw-border)',
+          color: 'var(--vw-muted)',
+          borderRadius: 'var(--vw-r-btn)',
+        }}
+        className="w-9 h-9 border flex items-center justify-center overflow-hidden cursor-pointer"
+      >
+        {busy ? (
+          <Loader2 className="w-4 h-4 animate-spin" />
+        ) : shown ? (
+          <img src={shown} alt="" className="w-full h-full object-cover" />
+        ) : (
+          <Camera className="w-4 h-4" />
+        )}
+      </button>
+      {shown && !busy && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Remove photo"
+          className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center shadow cursor-pointer"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
+      <input ref={inputRef} type="file" accept="image/*" onChange={pick} className="hidden" />
+    </div>
+  );
+});
+
 function getDomain(url) {
   if (!url) return '';
   try {
@@ -673,6 +799,384 @@ function formatChatTime(iso) {
     ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
+
+function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
+  const [loading, setLoading] = useState(true);
+  const [round, setRound] = useState(null);
+  const [mine, setMine] = useState(null);
+  const [revealed, setRevealed] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [name, setName] = useState('Secret Santa');
+  const [budget, setBudget] = useState('');
+  const [date, setDate] = useState('');
+  const [picked, setPicked] = useState(() => members.map((m) => m.id));
+  const [pairs, setPairs] = useState([]);
+  const [pairA, setPairA] = useState('');
+  const [pairB, setPairB] = useState('');
+  const nameOf = (id) => members.find((m) => m.id === id)?.name || 'Someone';
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const rounds = await pb.collection('santa_rounds').getList(1, 1, { filter: `board = "${board.id}"`, sort: '-created' });
+      const r = rounds.items[0] || null;
+      setRound(r);
+      if (r) {
+        const a = await pb.collection('santa_assignments').getList(1, 1, { filter: `round = "${r.id}"` });
+        setMine(a.items[0] || null);
+      } else {
+        setMine(null);
+      }
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [board.id]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const addPair = () => {
+    if (!pairA || !pairB || pairA === pairB) return;
+    if (pairs.some(([x, y]) => (x === pairA && y === pairB) || (x === pairB && y === pairA))) return;
+    setPairs((p) => [...p, [pairA, pairB]]);
+    setPairA('');
+    setPairB('');
+  };
+  const doDraw = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await pb.send('/api/velvet/santa/draw', {
+        method: 'POST',
+        body: {
+          board: board.id,
+          name: name.trim() || 'Secret Santa',
+          budget,
+          date,
+          participants: picked,
+          exclusions: pairs.filter(([x, y]) => picked.includes(x) && picked.includes(y)),
+        },
+      });
+      setRevealed(false);
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const doDelete = async () => {
+    if (busy || !round) return;
+    if (!window.confirm('Delete this Secret Santa round? Everyone loses their match.')) return;
+    setBusy(true);
+    try {
+      await pb.send(`/api/velvet/santa/${round.id}`, { method: 'DELETE' });
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fieldStyle = {
+    backgroundColor: 'var(--vw-input)',
+    borderColor: 'var(--vw-border)',
+    color: 'var(--vw-text)',
+    borderRadius: 'var(--vw-r-btn)',
+  };
+  const btnPrimary = { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' };
+  const inRound = round && (round.participants || []).includes(me);
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          backgroundColor: 'var(--vw-card)',
+          borderColor: 'var(--vw-border)',
+          color: 'var(--vw-text)',
+          borderRadius: 'var(--vw-r-card)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+        className="w-full sm:max-w-md max-h-[85dvh] flex flex-col border shadow-xl overflow-hidden rounded-b-none sm:rounded-b-[var(--vw-r-card)]"
+      >
+        <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-5 py-4 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <Gift className="w-4 h-4" />
+            <h3 className="font-semibold text-base">{round ? round.name : 'Secret Santa'}</h3>
+          </div>
+          <button type="button" onClick={onClose} className="text-sm text-white/85 hover:text-white cursor-pointer px-1">
+            Close
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3 overflow-y-auto text-sm">
+          {loading ? (
+            <div className="flex justify-center py-6">
+              <Loader2 className="w-5 h-5 animate-spin" />
+            </div>
+          ) : round ? (
+            <>
+              {inRound && mine ? (
+                <button
+                  type="button"
+                  onClick={() => setRevealed((v) => !v)}
+                  style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
+                  className="w-full border px-4 py-5 text-center cursor-pointer"
+                >
+                  {revealed ? (
+                    <>
+                      <span style={{ color: 'var(--vw-muted)' }} className="block text-xs mb-1">You're giving to</span>
+                      <span className="block text-2xl font-bold">{nameOf(mine.receiver)}</span>
+                      <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] mt-2">Tap to hide</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-5 h-5 mx-auto mb-1" style={{ color: 'var(--vw-accent)' }} />
+                      <span className="font-semibold">Tap to see who you got</span>
+                      <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] mt-1">Only you can see this</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <p style={{ color: 'var(--vw-muted)' }}>You're not in this draw.</p>
+              )}
+
+              {(round.budget || round.date) && (
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs">
+                  {[round.budget && `Budget ${round.budget}`, round.date && `Swap on ${round.date}`].filter(Boolean).join(' · ')}
+                </p>
+              )}
+
+              {revealed && mine && (
+                <button
+                  type="button"
+                  onClick={() => onOpenList(mine.receiver)}
+                  style={btnPrimary}
+                  className="w-full py-2 font-medium cursor-pointer"
+                >
+                  Open {nameOf(mine.receiver)}'s list
+                </button>
+              )}
+
+              {isManager && (
+                <div style={{ borderColor: 'var(--vw-border)' }} className="pt-3 border-t flex items-center justify-between gap-2">
+                  <span style={{ color: 'var(--vw-muted)' }} className="text-xs">
+                    Nobody can see the pairs, not even you.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={doDelete}
+                    disabled={busy}
+                    className="text-xs font-medium text-rose-600 underline disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    Delete round
+                  </button>
+                </div>
+              )}
+            </>
+          ) : isManager ? (
+            <>
+              <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
+                Everyone gets one person to buy for. The pairs are hidden from everybody, including you, and nobody gets the same person as last time.
+              </p>
+              <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Name of the draw" style={fieldStyle} className="w-full px-3 py-2 text-base sm:text-sm border focus:outline-none" />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={budget} maxLength={40} onChange={(e) => setBudget(e.target.value)} placeholder="Budget, e.g. $30" style={fieldStyle} className="w-full px-3 py-2 text-base sm:text-sm border focus:outline-none" />
+                <input value={date} maxLength={40} onChange={(e) => setDate(e.target.value)} placeholder="Date, e.g. Dec 25" style={fieldStyle} className="w-full px-3 py-2 text-base sm:text-sm border focus:outline-none" />
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold mb-1.5">Who's in ({picked.length})</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {members.map((m) => {
+                    const on = picked.includes(m.id);
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => toggle(m.id)}
+                        aria-pressed={on}
+                        style={on ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderColor: 'transparent' } : { backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-muted)' }}
+                        className="px-3 py-1.5 rounded-full text-xs font-medium border cursor-pointer"
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <details>
+                <summary className="text-xs font-semibold cursor-pointer">
+                  Keep some people apart{pairs.length ? ` (${pairs.length})` : ''}
+                </summary>
+                <div className="mt-2 space-y-2">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs">For couples, or anyone who shouldn't draw each other.</p>
+                  {pairs.map(([x, y], i) => (
+                    <div key={i} className="flex items-center justify-between text-xs">
+                      <span>{nameOf(x)} ↔ {nameOf(y)}</span>
+                      <button type="button" onClick={() => setPairs((p) => p.filter((_, j) => j !== i))} aria-label="Remove pair" className="p-1 cursor-pointer">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-1.5">
+                    <select value={pairA} onChange={(e) => setPairA(e.target.value)} style={fieldStyle} className="flex-1 min-w-0 px-2 py-1.5 text-base sm:text-xs border">
+                      <option value="">Person</option>
+                      {members.filter((m) => picked.includes(m.id)).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                    <select value={pairB} onChange={(e) => setPairB(e.target.value)} style={fieldStyle} className="flex-1 min-w-0 px-2 py-1.5 text-base sm:text-xs border">
+                      <option value="">and</option>
+                      {members.filter((m) => picked.includes(m.id) && m.id !== pairA).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                    </select>
+                    <button type="button" onClick={addPair} disabled={!pairA || !pairB} style={btnPrimary} className="px-3 py-1.5 text-xs font-medium disabled:opacity-40 cursor-pointer">
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </details>
+
+              <button type="button" onClick={doDraw} disabled={busy || picked.length < 3} style={btnPrimary} className="w-full py-2.5 font-semibold disabled:opacity-40 cursor-pointer">
+                {busy ? 'Drawing...' : picked.length < 3 ? 'Pick at least 3 people' : 'Draw names'}
+              </button>
+            </>
+          ) : (
+            <p style={{ color: 'var(--vw-muted)' }}>No draw yet. A board manager can start one from the Board menu.</p>
+          )}
+          {error && <p className="text-xs text-rose-600">{error}</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [sizes, setSizes] = useState('');
+  const [likes, setLikes] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const has = Boolean((member.sizes || '').trim() || (member.likes || '').trim());
+  if (!has && !canEdit) return null;
+
+  const startEdit = () => {
+    setSizes(member.sizes || '');
+    setLikes(member.likes || '');
+    setError('');
+    setEditing(true);
+    setOpen(true);
+  };
+  const save = async (e) => {
+    e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(member, { sizes: sizes.trim(), likes: likes.trim() });
+      setEditing(false);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const inputStyle = {
+    backgroundColor: 'var(--vw-input)',
+    borderColor: 'var(--vw-border)',
+    color: 'var(--vw-text)',
+    borderRadius: 'var(--vw-r-btn)',
+  };
+
+  return (
+    <div style={{ borderColor: 'var(--vw-border)' }} className="shrink-0 border-b px-4 py-2 text-xs">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => (has || editing ? setOpen((o) => !o) : startEdit())}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5 font-medium">
+          <Shirt style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
+          {has ? 'Sizes & likes' : member.isKid ? 'Add sizes & likes' : 'Add your sizes & likes'}
+        </span>
+        {has && (open ? <ChevronUp className="w-3.5 h-3.5 opacity-60" /> : <ChevronDown className="w-3.5 h-3.5 opacity-60" />)}
+      </button>
+
+      {open && !editing && (
+        <div className="mt-2 space-y-1 leading-relaxed">
+          {member.sizes && (
+            <p>
+              <span style={{ color: 'var(--vw-muted)' }} className="font-semibold">Sizes · </span>
+              {member.sizes}
+            </p>
+          )}
+          {member.likes && (
+            <p>
+              <span style={{ color: 'var(--vw-muted)' }} className="font-semibold">Likes · </span>
+              {member.likes}
+            </p>
+          )}
+          {canEdit && (
+            <button type="button" onClick={startEdit} className="underline opacity-75 hover:opacity-100 cursor-pointer">
+              Edit
+            </button>
+          )}
+        </div>
+      )}
+
+      {editing && (
+        <form onSubmit={save} className="mt-2 space-y-1.5">
+          <input
+            type="text"
+            value={sizes}
+            maxLength={400}
+            onChange={(e) => setSizes(e.target.value)}
+            placeholder="Sizes: tee M, jeans 32, shoes 10"
+            style={inputStyle}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          <input
+            type="text"
+            value={likes}
+            maxLength={600}
+            onChange={(e) => setLikes(e.target.value)}
+            placeholder="Likes, favourites, things to avoid"
+            style={inputStyle}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          {error && <p className="text-rose-600">{error}</p>}
+          <div className="flex gap-1.5">
+            <button
+              type="submit"
+              disabled={saving}
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+              className="flex-1 py-1.5 font-medium disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-btn)' }}
+              className="px-3 py-1.5 border font-medium cursor-pointer"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+});
 
 function chatSeenKey(aboutId) {
   return `velvet_chat_seen_${aboutId}`;
@@ -897,6 +1401,8 @@ const GiftColumn = memo(function GiftColumn({
   onSendMessage,
   onDeleteMessage,
   easyMode,
+  newIds,
+  onSaveProfile,
 }) {
   const isKid = Boolean(member.isKid);
   const isManagerOfKid =
@@ -925,6 +1431,9 @@ const GiftColumn = memo(function GiftColumn({
   const [busyItemId, setBusyItemId] = useState('');
 
   const [editingItemId, setEditingItemId] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [editPhoto, setEditPhoto] = useState(null);
+  const [editPhotoRemoved, setEditPhotoRemoved] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editLink, setEditLink] = useState('');
   const [editNotes, setEditNotes] = useState('');
@@ -1014,6 +1523,8 @@ const GiftColumn = memo(function GiftColumn({
     setColumnError('');
     setConfirmDeleteId('');
     setEditingItemId(item.id);
+    setEditPhoto(null);
+    setEditPhotoRemoved(false);
     setEditTitle(item.title || '');
     setEditLink(item.link || '');
     setEditNotes(item.notes || '');
@@ -1025,6 +1536,8 @@ const GiftColumn = memo(function GiftColumn({
   };
 
   const cancelEditing = useCallback(() => {
+    setEditPhoto(null);
+    setEditPhotoRemoved(false);
     setEditingItemId('');
     setEditTitle('');
     setEditLink('');
@@ -1060,13 +1573,16 @@ const GiftColumn = memo(function GiftColumn({
         }
       }
 
-      await onEditItem(item, {
+      const updates = {
         title: editTitle.trim(),
         link: normalizedLink.value,
         notes: editNotes.trim(),
         currentPrice: nextPrice,
         originalPrice: nextOriginalPrice,
-      });
+      };
+      if (editPhoto) updates.photo = editPhoto;
+      else if (editPhotoRemoved && item.photo) updates.photo = null;
+      await onEditItem(item, updates);
       cancelEditing();
     } catch (err) {
       setColumnError(getErrorMessage(err));
@@ -1105,7 +1621,9 @@ const GiftColumn = memo(function GiftColumn({
         price: parsedPrice,
         initialDenom: secretMode ? selectedDenom : null,
         isSecret: secretMode,
+        photo,
       });
+      setPhoto(null);
       setTitle('');
       setLink('');
       setNotes('');
@@ -1305,6 +1823,8 @@ const GiftColumn = memo(function GiftColumn({
         )}
       </div>
 
+      <ColumnProfile member={member} canEdit={isOwnList || isManagerOfKid} onSave={onSaveProfile} />
+
       {isSpoilerProtectedForMe && (
         <div
           style={{
@@ -1414,20 +1934,35 @@ const GiftColumn = memo(function GiftColumn({
                       </button>
                     </div>
 
-                    <input
-                      ref={editTitleInputRef}
-                      type="text"
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      placeholder="Gift idea name..."
-                      style={{
-                        backgroundColor: 'var(--vw-input)',
-                        borderColor: 'var(--vw-border)',
-                        color: 'var(--vw-text)',
-                        borderRadius: 'var(--vw-r-btn)',
-                      }}
-                      className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-                    />
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        ref={editTitleInputRef}
+                        type="text"
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                        placeholder="Gift idea name..."
+                        style={{
+                          backgroundColor: 'var(--vw-input)',
+                          borderColor: 'var(--vw-border)',
+                          color: 'var(--vw-text)',
+                          borderRadius: 'var(--vw-r-btn)',
+                        }}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                      />
+                      <PhotoPicker
+                        file={editPhoto}
+                        existingUrl={!editPhotoRemoved && item.photo ? itemImage(item) : ''}
+                        onPick={(f) => {
+                          setEditPhoto(f);
+                          setEditPhotoRemoved(false);
+                        }}
+                        onClear={() => {
+                          setEditPhoto(null);
+                          setEditPhotoRemoved(true);
+                        }}
+                        onError={setColumnError}
+                      />
+                    </div>
 
                     <div className="grid grid-cols-2 gap-1.5">
                       <input
@@ -1522,9 +2057,9 @@ const GiftColumn = memo(function GiftColumn({
                           </button>
                         )}
 
-                        {item.imageUrl && (
+                        {itemImage(item) && (
                           <img
-                            src={item.imageUrl}
+                            src={itemImage(item)}
                             alt=""
                             loading="lazy"
                             onError={(e) => {
@@ -1535,11 +2070,21 @@ const GiftColumn = memo(function GiftColumn({
                         )}
 
                         <div className="flex-1 min-w-0">
-                          {item.isMostWanted && !item.isSecret && (
-                            <span className="inline-flex items-center gap-1 mb-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
-                              <Star className="w-3 h-3 fill-current" />
-                              Most wanted
-                            </span>
+                          {((item.isMostWanted && !item.isSecret) || newIds?.has(item.id)) && (
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              {item.isMostWanted && !item.isSecret && (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                                  <Star className="w-3 h-3 fill-current" />
+                                  Most wanted
+                                </span>
+                              )}
+                              {newIds?.has(item.id) && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-600">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                  New
+                                </span>
+                              )}
+                            </div>
                           )}
                           {hasLink && !selectMode ? (
                             <a href={item.link} target="_blank" rel="noopener noreferrer" className="group block">
@@ -1873,25 +2418,28 @@ const GiftColumn = memo(function GiftColumn({
           </span>
         </div>
 
-        <input
-          type="text"
-          placeholder={
-            isOwnList
-              ? 'Gift idea name...'
-              : isKid && isManagerOfKid
-              ? `Gift idea for ${member.name}...`
-              : `Off-list gift for ${member.name} (hidden)...`
-          }
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          style={{
-            backgroundColor: 'var(--vw-input)',
-            borderColor: 'var(--vw-border)',
-            color: 'var(--vw-text)',
-            borderRadius: 'var(--vw-r-btn)',
-          }}
-          className="w-full px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
-        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            placeholder={
+              isOwnList
+                ? 'Gift idea name...'
+                : isKid && isManagerOfKid
+                ? `Gift idea for ${member.name}...`
+                : `Off-list gift for ${member.name} (hidden)...`
+            }
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="flex-1 min-w-0 px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          <PhotoPicker file={photo} onPick={setPhoto} onClear={() => setPhoto(null)} onError={setColumnError} />
+        </div>
 
         <div className="grid grid-cols-2 gap-1.5">
           <input
@@ -2156,6 +2704,8 @@ export default function App() {
   const [kidSubmitting, setKidSubmitting] = useState(false);
 
   const [showManagersModal, setShowManagersModal] = useState(false);
+  const [showSanta, setShowSanta] = useState(false);
+  const [showBoardMenu, setShowBoardMenu] = useState(false);
   const [managerError, setManagerError] = useState('');
   const [managerBusy, setManagerBusy] = useState(false);
 
@@ -2422,6 +2972,108 @@ export default function App() {
     }
     return map;
   }, [items]);
+
+  // ---- "New" markers: gifts added since you last moved on from a list (this device only).
+  const parseTime = (str) => new Date(String(str || '').replace(' ', 'T')).getTime() || 0;
+  const [seen, setSeen] = useState({});
+  const mineRef = useRef(new Set());
+  useEffect(() => {
+    try {
+      mineRef.current = new Set(JSON.parse(localStorage.getItem('velvet_mine') || '[]'));
+    } catch {
+      mineRef.current = new Set();
+    }
+  }, []);
+  const rememberMine = useCallback((id) => {
+    mineRef.current.add(id);
+    try {
+      localStorage.setItem('velvet_mine', JSON.stringify(Array.from(mineRef.current).slice(-300)));
+    } catch {
+      // storage full: the worst case is one extra "New" tag
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!currentBoard?.id) {
+      setSeen({});
+      return;
+    }
+    const key = `velvet_seen_${currentBoard.id}`;
+    let map = {};
+    try {
+      map = JSON.parse(localStorage.getItem(key) || '{}') || {};
+    } catch {
+      map = {};
+    }
+    if (!map._init) {
+      // First visit on this device: everything already there counts as seen.
+      map._init = new Date().toISOString();
+      try {
+        localStorage.setItem(key, JSON.stringify(map));
+      } catch {
+        // ignore
+      }
+    }
+    setSeen(map);
+    prevActiveRef.current = '';
+  }, [currentBoard?.id]);
+
+  const newIdsByColumn = useMemo(() => {
+    const out = {};
+    if (!seen._init) return out;
+    const baseline = parseTime(seen._init);
+    for (const col of boardColumns) {
+      if (!col.isKid && col.id === user?.id) continue;
+      const since = seen[col.id] ? parseTime(seen[col.id]) : baseline;
+      const ids = (itemsByRecipient[col.id] || [])
+        .filter((it) => !mineRef.current.has(it.id) && parseTime(it.created) > since)
+        .map((it) => it.id);
+      if (ids.length) out[col.id] = new Set(ids);
+    }
+    return out;
+  }, [boardColumns, itemsByRecipient, seen, user?.id]);
+
+  const prevActiveRef = useRef('');
+  const activeSinceRef = useRef(Date.now());
+  const activeColumnId = boardColumns[activeColumnIdx]?.id || '';
+  useEffect(() => {
+    // Leaving a list marks what was new on it as seen.
+    const prevId = prevActiveRef.current;
+    const now = Date.now();
+    // Ignore flicks past a list (the scroll animation briefly reports the old one).
+    const dwelled = now - activeSinceRef.current > 1500;
+    if (prevId !== activeColumnId) activeSinceRef.current = now;
+    if (prevId && prevId !== activeColumnId && dwelled && currentBoard?.id && newIdsByColumn[prevId]) {
+      setSeen((prev) => {
+        const next = { ...prev, [prevId]: new Date().toISOString() };
+        try {
+          localStorage.setItem(`velvet_seen_${currentBoard.id}`, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+    prevActiveRef.current = activeColumnId;
+  }, [activeColumnId]);
+
+  // ---- Sizes & likes (own profile, or a child you're a parent of)
+  const saveProfileRef = useRef(null);
+  saveProfileRef.current = async (member, data) => {
+    if (member.isKid) {
+      await updateKids((kids) => kids.map((k) => (k.id === member.id ? { ...k, ...data } : k)));
+    } else {
+      await pb.collection('users').update(member.id, data);
+      setBoards((prev) =>
+        prev.map((b) =>
+          b.id !== currentBoard?.id
+            ? b
+            : { ...b, expand: { ...b.expand, members: (b.expand?.members || []).map((m) => (m.id === member.id ? { ...m, ...data } : m)) } }
+        )
+      );
+    }
+  };
+  const handleSaveProfile = useCallback((member, data) => saveProfileRef.current(member, data), []);
 
   // Birthday nudges for everyone except the birthday person themselves.
   const birthdayNudges = useMemo(() => {
@@ -2736,9 +3388,9 @@ export default function App() {
   };
 
   const handleAddItem = useCallback(
-    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret }) => {
+    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret, photo }) => {
       if (!currentBoard?.id || !user?.id) return;
-      const created = await pb.collection('items').create({
+      const payload = {
         board: currentBoard.id,
         recipient: recipientType === 'kid' ? '' : recipientId,
         recipientProfile: recipientType === 'kid' ? recipientId : '',
@@ -2752,7 +3404,9 @@ export default function App() {
             ? [{ userId: user.id, by: user.name, denom: initialDenom }]
             : [],
         isSecret,
-      });
+      };
+      const created = await pb.collection('items').create(photo ? toFormData({ ...payload, photo }) : payload);
+      rememberMine(created.id);
       setItems((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, created]));
     },
     [currentBoard?.id, user]
@@ -2773,7 +3427,8 @@ export default function App() {
       if (!isOwn && !canManageKid) {
         throw new Error('You do not have permission to edit this gift.');
       }
-      const updated = await pb.collection('items').update(item.id, updates);
+      const body = updates.photo instanceof Blob ? toFormData(updates) : updates;
+      const updated = await pb.collection('items').update(item.id, body);
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
     },
     [user?.id, isCurrentUserManager, kidProfiles]
@@ -3268,32 +3923,46 @@ export default function App() {
             )}
             {currentBoard && (!theme.easyMode || showMoreMenu) && (
               <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setKidError('');
-                    setKidName('');
-                    setShowKidModal(true);
-                  }}
-                  style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
-                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl font-medium hover:opacity-90 transition cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Add Kid</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManagerError('');
-                    setShowManagersModal(true);
-                  }}
-                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Managers</span>
-                  <span>({managerIds.length})</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setShowBoardMenu((v) => !v)}
+                    aria-expanded={showBoardMenu}
+                    aria-haspopup="menu"
+                    className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Board</span>
+                    <ChevronDown className="w-3 h-3 opacity-80" />
+                  </button>
+                  {showBoardMenu && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setShowBoardMenu(false)} />
+                      <div
+                        role="menu"
+                        style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
+                        className="absolute left-0 sm:right-0 sm:left-auto top-full mt-1.5 z-50 min-w-[13rem] border shadow-xl py-1 text-sm"
+                      >
+                        {[
+                          { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
+                          { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
+                          { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
+                        ].map(({ icon: Icon, label, run }) => (
+                          <button
+                            key={label}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => { setShowBoardMenu(false); run(); }}
+                            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-left hover:bg-black/5 cursor-pointer"
+                          >
+                            <Icon style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
               </>
             )}
 
@@ -3438,6 +4107,9 @@ export default function App() {
                     · {member.birthday}
                   </span>
                   {isMe && <EyeOff className="w-3 h-3 opacity-80" />}
+                  {!isActive && newIdsByColumn[member.id] && (
+                    <span aria-label="New gifts" className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                  )}
                 </button>
               );
             })}
@@ -3503,6 +4175,8 @@ export default function App() {
               onSendMessage={handleSendMessage}
               onDeleteMessage={handleDeleteMessage}
               easyMode={Boolean(theme.easyMode)}
+              newIds={newIdsByColumn[member.id]}
+              onSaveProfile={handleSaveProfile}
             />
           ))}
         </main>
@@ -3672,6 +4346,21 @@ export default function App() {
             </div>
           </div>
         </div>
+      )}
+
+      {showSanta && currentBoard && (
+        <SantaSheet
+          board={currentBoard}
+          members={boardMembers}
+          me={user.id}
+          isManager={isCurrentUserManager}
+          onClose={() => setShowSanta(false)}
+          onOpenList={(id) => {
+            setShowSanta(false);
+            const idx = boardColumns.findIndex((c) => !c.isKid && c.id === id);
+            if (idx >= 0) scrollToColumn(idx);
+          }}
+        />
       )}
 
       {showManagersModal && currentBoard && (
