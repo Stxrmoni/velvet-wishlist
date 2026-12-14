@@ -31,6 +31,9 @@ import {
   UserPlus,
   ShieldCheck,
   Baby,
+  MessageCircle,
+  ChevronDown,
+  Send,
 } from 'lucide-react';
 
 const PB_URL =
@@ -749,6 +752,130 @@ function getErrorMessage(err) {
   return err?.response?.message || err?.message || 'Unable to reach PocketBase server.';
 }
 
+function formatChatTime(iso) {
+  const d = new Date(String(iso).replace(' ', 'T'));
+  if (Number.isNaN(d.getTime())) return '';
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return sameDay
+    ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+const ColumnChat = memo(function ColumnChat({ aboutName, isKid, messages, currentUserId, memberNames, onSend, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const listRef = useRef(null);
+
+  useEffect(() => {
+    if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [open, messages.length]);
+
+  const send = async (e) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      await onSend(text);
+      setDraft('');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div style={{ borderColor: 'var(--vw-border)' }} className="border-t mt-3 pt-3">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between text-xs font-semibold cursor-pointer"
+      >
+        <span className="flex items-center gap-1.5">
+          <MessageCircle className="w-3.5 h-3.5" />
+          Chat about {aboutName}'s gifts {messages.length > 0 && `(${messages.length})`}
+        </span>
+        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+      </button>
+
+      {open && (
+        <div className="mt-2 space-y-2">
+          <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] flex items-center gap-1">
+            <EyeOff className="w-3 h-3" />
+            {isKid ? 'Everyone on the board can see this.' : `${aboutName} can't see this chat.`}
+          </p>
+          <div ref={listRef} className="max-h-64 overflow-y-auto space-y-1.5">
+            {messages.length === 0 && (
+              <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] italic">No messages yet.</p>
+            )}
+            {messages.map((m) => {
+              const mine = m.author === currentUserId;
+              return (
+                <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                  <div
+                    style={
+                      mine
+                        ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-inner)' }
+                        : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-inner)' }
+                    }
+                    className="max-w-[85%] px-2.5 py-1.5 text-xs group"
+                  >
+                    <div className="flex items-center gap-1.5 text-[10px] opacity-75">
+                      <span className="font-semibold">{mine ? 'You' : memberNames[m.author] || 'Former member'}</span>
+                      <span>{formatChatTime(m.created)}</span>
+                      {mine && (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(m.id).catch((err) => setError(getErrorMessage(err)))}
+                          aria-label="Delete message"
+                          className="opacity-60 hover:opacity-100 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <form onSubmit={send} className="flex gap-1.5">
+            <input
+              type="text"
+              value={draft}
+              maxLength={1000}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder={`Message about ${aboutName}...`}
+              style={{
+                backgroundColor: 'var(--vw-input)',
+                borderColor: 'var(--vw-border)',
+                color: 'var(--vw-text)',
+                borderRadius: 'var(--vw-r-btn)',
+              }}
+              className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={!draft.trim() || sending}
+              aria-label="Send message"
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+              className="px-3 disabled:opacity-40 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+          {error && <p className="text-[11px] text-rose-600">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+});
+
 const GiftColumn = memo(function GiftColumn({
   member,
   items,
@@ -760,6 +887,10 @@ const GiftColumn = memo(function GiftColumn({
   onReleaseShare,
   onDeleteItem,
   onBulkDeleteItems,
+  messages,
+  memberNames,
+  onSendMessage,
+  onDeleteMessage,
 }) {
   const isKid = Boolean(member.isKid);
   const isManagerOfKid =
@@ -1813,9 +1944,47 @@ const GiftColumn = memo(function GiftColumn({
           </span>
         </button>
       </form>
+
+      {!isOwnList && (
+        <ColumnChat
+          aboutName={member.name}
+          isKid={isKid}
+          messages={messages || []}
+          currentUserId={currentUser.id}
+          memberNames={memberNames}
+          onSend={(text) => onSendMessage(member.id, text)}
+          onDelete={onDeleteMessage}
+        />
+      )}
     </section>
   );
 });
+
+const ParentChips = ({ members, selectedIds, lockedId, disabled, onToggle }) => (
+  <div className="flex flex-wrap gap-1.5">
+    {members.map((m) => {
+      const on = selectedIds.includes(m.id) || m.id === lockedId;
+      return (
+        <button
+          key={m.id}
+          type="button"
+          disabled={disabled || m.id === lockedId}
+          onClick={() => onToggle(m.id)}
+          aria-pressed={on}
+          style={
+            on
+              ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderColor: 'var(--vw-primary)' }
+              : { backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+          }
+          className="px-2.5 py-1 rounded-full border text-[11px] font-medium cursor-pointer disabled:cursor-default"
+        >
+          {on ? '✓ ' : ''}
+          {m.name}
+        </button>
+      );
+    })}
+  </div>
+);
 
 export default function App() {
   const [user, setUser] = useState(() => (pb.authStore.isValid ? pb.authStore.record : null));
@@ -1924,6 +2093,8 @@ export default function App() {
   const [kidBirthMonth, setKidBirthMonth] = useState('May');
   const [kidBirthDay, setKidBirthDay] = useState('01');
   const [kidError, setKidError] = useState('');
+  const [kidParentIds, setKidParentIds] = useState([]);
+  const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState('');
   const [kidSubmitting, setKidSubmitting] = useState(false);
 
   const [showManagersModal, setShowManagersModal] = useState(false);
@@ -2122,11 +2293,74 @@ export default function App() {
     };
   }, [currentBoard?.id, user?.id]);
 
+  const [messages, setMessages] = useState([]);
+
+  useEffect(() => {
+    if (!currentBoard?.id || !user?.id) {
+      setMessages([]);
+      return;
+    }
+    let cancelled = false;
+    let unsubscribeFn = null;
+    pb.collection('messages')
+      .getFullList({ filter: pb.filter('board = {:b}', { b: currentBoard.id }), sort: 'created' })
+      .then((list) => !cancelled && setMessages(list))
+      .catch((err) => console.error('Failed to load chat:', err));
+    pb.collection('messages')
+      .subscribe('*', (e) => {
+        if (e.record?.board !== currentBoard.id) return;
+        if (e.action === 'create') {
+          setMessages((prev) => (prev.some((m) => m.id === e.record.id) ? prev : [...prev, e.record]));
+        } else if (e.action === 'delete') {
+          setMessages((prev) => prev.filter((m) => m.id !== e.record.id));
+        }
+      })
+      .then((unsub) => {
+        unsubscribeFn = unsub;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      if (typeof unsubscribeFn === 'function') unsubscribeFn();
+    };
+  }, [currentBoard?.id, user?.id]);
+
+  const messagesByAbout = useMemo(() => {
+    const map = {};
+    for (const m of messages) (map[m.about] ||= []).push(m);
+    return map;
+  }, [messages]);
+
+  const memberNames = useMemo(
+    () => Object.fromEntries(boardMembers.map((m) => [m.id, m.name])),
+    [boardMembers]
+  );
+
+  const handleSendMessage = useCallback(
+    async (aboutId, text) => {
+      if (!currentBoard?.id || !user?.id) return;
+      const created = await pb.collection('messages').create({
+        board: currentBoard.id,
+        about: aboutId,
+        author: user.id,
+        text,
+      });
+      setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+    },
+    [currentBoard?.id, user?.id]
+  );
+
+  const handleDeleteMessage = useCallback(async (id) => {
+    await pb.collection('messages').delete(id);
+    setMessages((prev) => prev.filter((m) => m.id !== id));
+  }, []);
+
   const itemsByRecipient = useMemo(() => {
     const map = {};
     for (const item of items) {
-      if (!map[item.recipient]) map[item.recipient] = [];
-      map[item.recipient].push(item);
+      const key = item.recipientProfile || item.recipient;
+      if (!map[key]) map[key] = [];
+      map[key].push(item);
     }
     return map;
   }, [items]);
@@ -2305,7 +2539,7 @@ export default function App() {
           id: `kid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           name: cleanName,
           birthday: formatBirthday(kidBirthMonth, kidBirthDay),
-          managerIds: Array.from(new Set([...managerIds, user.id])),
+          managerIds: Array.from(new Set([user.id, ...kidParentIds])),
         },
       ];
 
@@ -2317,6 +2551,7 @@ export default function App() {
       setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setKidName('');
       setKidError('');
+      setKidParentIds([]);
       setShowKidModal(false);
       requestAnimationFrame(() => scrollToColumn(boardMembers.length + nextKids.length - 1));
     } catch (err) {
@@ -2326,21 +2561,75 @@ export default function App() {
     }
   };
 
-  const handleRemoveKidAccount = async (kidId) => {
-    if (!currentBoard?.id || !isCurrentUserManager || managerBusy) return;
+  const canManageKid = (kid) =>
+    isCurrentUserManager || (Array.isArray(kid?.managerIds) && kid.managerIds.includes(user?.id));
+
+  const updateKids = async (makeNextKids) => {
+    const existingKids = Array.isArray(currentBoard.kidProfiles) ? currentBoard.kidProfiles : [];
+    const updated = await pb.collection('boards').update(
+      currentBoard.id,
+      { kidProfiles: makeNextKids(existingKids) },
+      { expand: 'members' }
+    );
+    setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+  };
+
+  const handleToggleKidParent = async (kid, parentId) => {
+    if (!currentBoard?.id || !canManageKid(kid) || managerBusy) return;
+    const current = Array.isArray(kid.managerIds) ? kid.managerIds : [];
+    const isParent = current.includes(parentId);
+    if (isParent && current.length <= 1) {
+      setKidError(`${kid.name} needs at least one parent.`);
+      return;
+    }
+    setKidError('');
+    setManagerBusy(true);
+    try {
+      const nextIds = isParent ? current.filter((id) => id !== parentId) : [...current, parentId];
+      await updateKids((kids) => kids.map((k) => (k.id === kid.id ? { ...k, managerIds: nextIds } : k)));
+    } catch (err) {
+      setKidError(getErrorMessage(err));
+    } finally {
+      setManagerBusy(false);
+    }
+  };
+
+  const handleRemoveMember = async (memberId) => {
+    if (!currentBoard?.id || !isCurrentUserManager || managerBusy || memberId === user.id) return;
     setManagerError('');
     setManagerBusy(true);
     try {
-      const existingKids = Array.isArray(currentBoard.kidProfiles) ? currentBoard.kidProfiles : [];
-      const nextKids = existingKids.filter((k) => k.id !== kidId);
+      const members = (currentBoard.members || []).filter((id) => id !== memberId);
+      const managers = managerIds.filter((id) => id !== memberId);
+      const kids = (currentBoard.kidProfiles || []).map((k) => {
+        const ids = (k.managerIds || []).filter((id) => id !== memberId);
+        // never leave a child without a parent: fall back to the remover
+        return { ...k, managerIds: ids.length ? ids : [user.id] };
+      });
       const updated = await pb.collection('boards').update(
         currentBoard.id,
-        { kidProfiles: nextKids },
+        { members, managers, kidProfiles: kids },
         { expand: 'members' }
       );
       setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      setConfirmRemoveMemberId('');
     } catch (err) {
       setManagerError(getErrorMessage(err));
+    } finally {
+      setManagerBusy(false);
+    }
+  };
+
+  const handleRemoveKidAccount = async (kidId) => {
+    const kid = kidProfiles.find((k) => k.id === kidId);
+    if (!currentBoard?.id || !canManageKid(kid) || managerBusy) return;
+    if (!window.confirm(`Remove ${kid.name} from this board? Their wishlist column will disappear.`)) return;
+    setKidError('');
+    setManagerBusy(true);
+    try {
+      await updateKids((kids) => kids.filter((k) => k.id !== kidId));
+    } catch (err) {
+      setKidError(getErrorMessage(err));
     } finally {
       setManagerBusy(false);
     }
@@ -2381,8 +2670,8 @@ export default function App() {
       if (!currentBoard?.id || !user?.id) return;
       const created = await pb.collection('items').create({
         board: currentBoard.id,
-        recipient: recipientId,
-        recipientType: recipientType || 'user',
+        recipient: recipientType === 'kid' ? '' : recipientId,
+        recipientProfile: recipientType === 'kid' ? recipientId : '',
         title,
         link,
         notes,
@@ -2403,14 +2692,12 @@ export default function App() {
     async (item, updates) => {
       if (!user?.id) throw new Error('Not signed in.');
       const isOwn = item.recipient === user.id;
-      const isKidItem =
-        item.recipientType === 'kid' ||
-        (typeof item.recipient === 'string' && item.recipient.startsWith('kid_'));
+      const isKidItem = Boolean(item.recipientProfile);
       const canManageKid =
         isKidItem &&
         (isCurrentUserManager ||
           kidProfiles.some(
-            (k) => k.id === item.recipient && Array.isArray(k.managerIds) && k.managerIds.includes(user.id)
+            (k) => k.id === item.recipientProfile && Array.isArray(k.managerIds) && k.managerIds.includes(user.id)
           ));
 
       if (!isOwn && !canManageKid) {
@@ -3117,6 +3404,10 @@ export default function App() {
               onReleaseShare={handleReleaseShare}
               onDeleteItem={handleDeleteItem}
               onBulkDeleteItems={handleBulkDeleteItems}
+              messages={messagesByAbout[member.id]}
+              memberNames={memberNames}
+              onSendMessage={handleSendMessage}
+              onDeleteMessage={handleDeleteMessage}
             />
           ))}
         </main>
@@ -3203,6 +3494,25 @@ export default function App() {
                   </div>
                 </div>
 
+                {boardMembers.length > 1 && (
+                  <div>
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                      Parents
+                    </label>
+                    <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] mb-1.5">
+                      Parents can edit this child's list and remove them. You're included.
+                    </p>
+                    <ParentChips
+                      members={boardMembers}
+                      selectedIds={kidParentIds}
+                      lockedId={user.id}
+                      onToggle={(id) =>
+                        setKidParentIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+                      }
+                    />
+                  </div>
+                )}
+
                 {kidError && <p className="text-xs text-rose-600">{kidError}</p>}
 
                 <button
@@ -3220,7 +3530,7 @@ export default function App() {
                   <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider">
                     Kids on This Board ({kidProfiles.length})
                   </p>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto">
                     {kidProfiles.map((kid) => (
                       <div
                         key={kid.id}
@@ -3228,13 +3538,14 @@ export default function App() {
                           backgroundColor: 'var(--vw-surface)',
                           borderColor: 'var(--vw-border)',
                         }}
-                        className="px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2"
+                        className="px-3 py-2 rounded-xl border text-xs space-y-2"
                       >
+                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <span className="font-semibold">{kid.name}</span>
                           <span className="opacity-70 ml-2">· {kid.birthday}</span>
                         </div>
-                        {isCurrentUserManager && (
+                        {canManageKid(kid) && (
                           <button
                             type="button"
                             disabled={managerBusy}
@@ -3243,6 +3554,20 @@ export default function App() {
                           >
                             Remove
                           </button>
+                        )}
+                       </div>
+                        {canManageKid(kid) ? (
+                          <ParentChips
+                            members={boardMembers}
+                            selectedIds={kid.managerIds}
+                            disabled={managerBusy}
+                            onToggle={(id) => handleToggleKidParent(kid, id)}
+                          />
+                        ) : (
+                          <p className="opacity-70 text-[11px]">
+                            Parents:{' '}
+                            {boardMembers.filter((m) => kid.managerIds.includes(m.id)).map((m) => m.name).join(', ') || '—'}
+                          </p>
                         )}
                       </div>
                     ))}
@@ -3281,7 +3606,7 @@ export default function App() {
 
             <div className="p-5 space-y-3">
               <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
-                Managers can add or remove kid accounts, edit kid wishlists, and promote or demote other board managers.
+                Managers can remove people from the board, manage any kid account, and promote or demote other managers. Removing someone takes them off this board; their account and gifts are kept.
               </p>
 
               {managerError && <p className="text-xs text-rose-600">{managerError}</p>}
@@ -3305,6 +3630,37 @@ export default function App() {
                         <span className="opacity-70 ml-2">· {member.birthday}</span>
                       </div>
 
+                      <div className="flex items-center gap-1.5">
+                      {isCurrentUserManager && member.id !== user.id && (
+                        confirmRemoveMemberId === member.id ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={managerBusy}
+                              onClick={() => handleRemoveMember(member.id)}
+                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Confirm remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmRemoveMemberId('')}
+                              className="text-[11px] opacity-75 hover:underline cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={managerBusy}
+                            onClick={() => setConfirmRemoveMemberId(member.id)}
+                            className="text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )
+                      )}
                       {isCurrentUserManager ? (
                         <button
                           type="button"
@@ -3328,6 +3684,7 @@ export default function App() {
                           {isMgr ? 'Manager' : 'Member'}
                         </span>
                       )}
+                      </div>
                     </div>
                   );
                 })}
