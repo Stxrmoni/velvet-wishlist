@@ -1,0 +1,3720 @@
+import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import PocketBase from 'pocketbase';
+import {
+  EyeOff,
+  Check,
+  Plus,
+  ExternalLink,
+  Copy,
+  Lock,
+  Sparkles,
+  Trash2,
+  Pencil,
+  ChevronLeft,
+  ChevronRight,
+  LogOut,
+  ArrowRight,
+  Cake,
+  TrendingDown,
+  FolderKanban,
+  DollarSign,
+  Loader2,
+  Palette,
+  RotateCcw,
+  Image as ImageIcon,
+  X,
+  UserCheck,
+  ArrowUpDown,
+  CheckSquare,
+  Square,
+  Bell,
+  UserPlus,
+  ShieldCheck,
+  Baby,
+} from 'lucide-react';
+
+const PB_URL =
+  import.meta.env.VITE_PB_URL ||
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    ? 'http://127.0.0.1:8090'
+    : window.location.origin);
+
+const pb = new PocketBase(PB_URL);
+pb.autoCancellation(false);
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH_INDEX = Object.fromEntries(MONTHS.map((m, idx) => [m.toLowerCase(), idx]));
+
+const SHARE_OPTIONS = [
+  { label: 'Full (1/1)', denom: 1 },
+  { label: 'Half (1/2)', denom: 2 },
+  { label: 'Third (1/3)', denom: 3 },
+  { label: 'Quarter (1/4)', denom: 4 },
+];
+
+const SORT_OPTIONS = [
+  { id: 'newest', label: 'Newest First' },
+  { id: 'oldest', label: 'Oldest First' },
+  { id: 'price-asc', label: 'Price: Low → High' },
+  { id: 'price-desc', label: 'Price: High → Low' },
+];
+
+function svgScene(svgString) {
+  return `url("data:image/svg+xml,${encodeURIComponent(svgString.trim())}")`;
+}
+
+const WORLD_SCENES = {
+  soccer: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="pitch" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#14532d"/>
+          <stop offset="50%" stop-color="#166534"/>
+          <stop offset="100%" stop-color="#15803d"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="600" fill="url(#pitch)"/>
+      <g opacity="0.14" fill="#bbf7d0">
+        <rect x="0" y="0" width="800" height="60"/>
+        <rect x="0" y="120" width="800" height="60"/>
+        <rect x="0" y="240" width="800" height="60"/>
+        <rect x="0" y="360" width="800" height="60"/>
+        <rect x="0" y="480" width="800" height="60"/>
+      </g>
+      <g stroke="#dcfce7" stroke-width="3" fill="none" opacity="0.35">
+        <rect x="40" y="30" width="720" height="540" rx="8"/>
+        <line x1="40" y1="300" x2="760" y2="300"/>
+        <circle cx="400" cy="300" r="85"/>
+        <circle cx="400" cy="300" r="4" fill="#dcfce7"/>
+        <rect x="240" y="30" width="320" height="100"/>
+        <rect x="240" y="470" width="320" height="100"/>
+      </g>
+    </svg>
+  `),
+  starwars: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <rect width="800" height="600" fill="#050814"/>
+      <radialGradient id="nebula" cx="70%" cy="30%" r="60%">
+        <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.45"/>
+        <stop offset="60%" stop-color="#311042" stop-opacity="0.25"/>
+        <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
+      </radialGradient>
+      <rect width="800" height="600" fill="url(#nebula)"/>
+      <g fill="#ffffff" opacity="0.8">
+        <circle cx="90" cy="80" r="1.5"/><circle cx="210" cy="140" r="1"/><circle cx="340" cy="60" r="2"/>
+        <circle cx="510" cy="110" r="1.4"/><circle cx="680" cy="75" r="1.8"/><circle cx="740" cy="210" r="1.2"/>
+        <circle cx="130" cy="290" r="1.6"/><circle cx="280" cy="340" r="1"/><circle cx="460" cy="270" r="1.5"/>
+        <circle cx="620" cy="330" r="2"/><circle cx="160" cy="490" r="1.3"/><circle cx="390" cy="520" r="1.7"/>
+        <circle cx="570" cy="480" r="1.2"/><circle cx="710" cy="540" r="1.8"/>
+      </g>
+      <line x1="80" y1="530" x2="310" y2="300" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+      <line x1="720" y1="530" x2="490" y2="300" stroke="#f43f5e" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+    </svg>
+  `),
+  fortnite: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="storm" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2e1065"/>
+          <stop offset="48%" stop-color="#6d28d9"/>
+          <stop offset="100%" stop-color="#0284c7"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="600" fill="url(#storm)"/>
+      <circle cx="620" cy="150" r="240" fill="none" stroke="#c084fc" stroke-width="18" opacity="0.22"/>
+      <circle cx="620" cy="150" r="150" fill="none" stroke="#38bdf8" stroke-width="10" opacity="0.28"/>
+      <polygon points="0,600 220,420 420,510 610,370 800,470 800,600" fill="#1e1b4b" opacity="0.55"/>
+    </svg>
+  `),
+  roblox: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <pattern id="studs" width="60" height="60" patternUnits="userSpaceOnUse">
+          <rect width="60" height="60" fill="#dc2626"/>
+          <circle cx="30" cy="30" r="15" fill="#ef4444" stroke="#991b1b" stroke-width="2"/>
+        </pattern>
+      </defs>
+      <rect width="800" height="600" fill="url(#studs)"/>
+      <rect width="800" height="600" fill="#0f172a" opacity="0.25"/>
+      <g transform="translate(620,130) rotate(-14)" opacity="0.28">
+        <rect x="-55" y="-55" width="110" height="110" rx="12" fill="none" stroke="#ffffff" stroke-width="24"/>
+      </g>
+    </svg>
+  `),
+  minecraft: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <rect width="800" height="360" fill="#38bdf8"/>
+      <rect x="90" y="70" width="130" height="36" fill="#ffffff" opacity="0.85"/>
+      <rect x="520" y="100" width="160" height="40" fill="#ffffff" opacity="0.8"/>
+      <rect y="360" width="800" height="48" fill="#16a34a"/>
+      <g fill="#15803d">
+        <rect x="0" y="392" width="40" height="24"/><rect x="80" y="392" width="40" height="32"/>
+        <rect x="200" y="392" width="40" height="20"/><rect x="360" y="392" width="40" height="28"/>
+        <rect x="520" y="392" width="40" height="24"/><rect x="680" y="392" width="40" height="32"/>
+      </g>
+      <rect y="408" width="800" height="192" fill="#78350f"/>
+      <g fill="#92400e" opacity="0.6">
+        <rect x="40" y="440" width="40" height="40"/><rect x="240" y="480" width="40" height="40"/>
+        <rect x="440" y="430" width="40" height="40"/><rect x="640" y="500" width="40" height="40"/>
+      </g>
+    </svg>
+  `),
+  rookie: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="laNight" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#090d16"/>
+          <stop offset="65%" stop-color="#172554"/>
+          <stop offset="100%" stop-color="#0f172a"/>
+        </linearGradient>
+      </defs>
+      <rect width="800" height="600" fill="url(#laNight)"/>
+      <rect x="0" y="0" width="400" height="16" fill="#2563eb" opacity="0.75"/>
+      <rect x="400" y="0" width="400" height="16" fill="#dc2626" opacity="0.75"/>
+      <g fill="#020617" opacity="0.8">
+        <rect x="40" y="320" width="70" height="280"/><rect x="130" y="250" width="90" height="350"/>
+        <rect x="240" y="300" width="75" height="300"/><rect x="340" y="210" width="110" height="390"/>
+        <rect x="470" y="280" width="85" height="320"/><rect x="580" y="240" width="95" height="360"/>
+        <rect x="695" y="310" width="75" height="290"/>
+      </g>
+      <circle cx="650" cy="120" r="46" fill="#f59e0b" opacity="0.22"/>
+    </svg>
+  `),
+  watercolor: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <rect width="800" height="600" fill="#fdf8f5"/>
+      <circle cx="150" cy="140" r="220" fill="#fbcfe8" opacity="0.45"/>
+      <circle cx="640" cy="170" r="240" fill="#bae6fd" opacity="0.45"/>
+      <circle cx="420" cy="480" r="260" fill="#fde68a" opacity="0.42"/>
+      <circle cx="190" cy="460" r="190" fill="#ddd6fe" opacity="0.38"/>
+    </svg>
+  `),
+  sketchbook: svgScene(`
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+          <rect width="32" height="32" fill="#fffdf7"/>
+          <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#cbd5e1" stroke-width="1"/>
+        </pattern>
+      </defs>
+      <rect width="800" height="600" fill="url(#grid)"/>
+      <line x1="72" y1="0" x2="72" y2="600" stroke="#fca5a5" stroke-width="2"/>
+    </svg>
+  `),
+};
+
+const THEME_CATEGORIES = [
+  { id: 'classic', label: 'Classic' },
+  { id: 'gradients', label: 'Gradients' },
+  { id: 'luxurious', label: 'Luxurious' },
+  { id: 'artistic', label: 'Watercolor & Drawn' },
+  { id: 'worlds', label: 'Themed Worlds' },
+];
+
+const THEME_PRESETS = [
+  { id: 'default-velvet', category: 'classic', name: 'Default Velvet', primary: '#243E32', accent: '#3B5E4D', bg: '#F6F2EB', surface: '#EFE8DC', card: '#FAF7F2', border: '#D9CFC1', dark: false },
+  { id: 'red-velvet', category: 'classic', name: 'Red Velvet', primary: '#5A1822', accent: '#8A2635', bg: '#F8F1EE', surface: '#F0E3DE', card: '#FCF8F6', border: '#DFC7C1', dark: false },
+  { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#E0578A', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
+  { id: 'crisp-light', category: 'classic', name: 'Crisp Light', primary: '#1E293B', accent: '#3B82F6', bg: '#F8FAFC', surface: '#F1F5F9', card: '#FFFFFF', border: '#E2E8F0', dark: false },
+  { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#5D8252', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
+  { id: 'nordic-slate', category: 'classic', name: 'Nordic Slate', primary: '#263849', accent: '#456685', bg: '#EEF2F5', surface: '#E1E8EE', card: '#F9FBFD', border: '#C7D3DF', dark: false },
+  { id: 'midnight-dark', category: 'classic', name: 'Midnight Dark', primary: '#1E293B', accent: '#4ADE80', bg: '#0F172A', surface: '#1E293B', card: '#162032', border: '#334155', dark: true },
+
+  {
+    id: 'sunset-gradient',
+    category: 'gradients',
+    name: 'Sunset Coral',
+    primary: '#9A3412',
+    accent: '#EA580C',
+    bg: '#FFF7ED',
+    bgCss: 'linear-gradient(135deg, #FFEDD5 0%, #FED7AA 45%, #FECDD3 100%)',
+    surface: 'rgba(255, 247, 237, 0.88)',
+    card: 'rgba(255, 255, 255, 0.94)',
+    border: '#FDBA74',
+    dark: false,
+  },
+  {
+    id: 'aurora-gradient',
+    category: 'gradients',
+    name: 'Northern Aurora',
+    primary: '#064E3B',
+    accent: '#10B981',
+    bg: '#06201B',
+    bgCss: 'linear-gradient(135deg, #042F2E 0%, #064E3B 50%, #1E1B4B 100%)',
+    surface: 'rgba(6, 46, 39, 0.86)',
+    card: 'rgba(13, 61, 52, 0.92)',
+    border: '#047857',
+    dark: true,
+  },
+  {
+    id: 'cotton-candy-grad',
+    category: 'gradients',
+    name: 'Sky & Berry Mist',
+    primary: '#6D28D9',
+    accent: '#DB2777',
+    bg: '#F5F3FF',
+    bgCss: 'linear-gradient(135deg, #E0F2FE 0%, #F3E8FF 52%, #FCE7F3 100%)',
+    surface: 'rgba(250, 245, 255, 0.88)',
+    card: 'rgba(255, 255, 255, 0.94)',
+    border: '#DDD6FE',
+    dark: false,
+  },
+  {
+    id: 'ocean-tide-grad',
+    category: 'gradients',
+    name: 'Deep Ocean Tide',
+    primary: '#0F172A',
+    accent: '#38BDF8',
+    bg: '#0C192C',
+    bgCss: 'linear-gradient(145deg, #090D16 0%, #0C4A6E 55%, #164E63 100%)',
+    surface: 'rgba(15, 23, 42, 0.86)',
+    card: 'rgba(23, 37, 64, 0.92)',
+    border: '#0284C7',
+    dark: true,
+  },
+
+  {
+    id: 'espresso-gold',
+    category: 'luxurious',
+    name: 'Espresso & Gold',
+    primary: '#2D211B',
+    accent: '#D4A359',
+    bg: '#18120F',
+    bgCss: 'linear-gradient(145deg, #140E0C 0%, #261B15 100%)',
+    surface: '#241B16',
+    card: '#2B201A',
+    border: '#5C4433',
+    dark: true,
+  },
+  {
+    id: 'royal-emerald-gold',
+    category: 'luxurious',
+    name: 'Royal Emerald & Brass',
+    primary: '#0B291E',
+    accent: '#C9A24D',
+    bg: '#071C14',
+    bgCss: 'linear-gradient(145deg, #061811 0%, #103829 100%)',
+    surface: '#0E2E22',
+    card: '#143D2E',
+    border: '#3E6B58',
+    dark: true,
+  },
+  {
+    id: 'champagne-silk',
+    category: 'luxurious',
+    name: 'Champagne Silk',
+    primary: '#4A3728',
+    accent: '#B0894C',
+    bg: '#FAF6F0',
+    bgCss: 'linear-gradient(135deg, #FDFBF7 0%, #F3E9DC 100%)',
+    surface: '#F2E8DA',
+    card: '#FFFDF9',
+    border: '#DECBB2',
+    dark: false,
+  },
+  {
+    id: 'obsidian-rose',
+    category: 'luxurious',
+    name: 'Obsidian & Rose Gold',
+    primary: '#291720',
+    accent: '#E295A8',
+    bg: '#140B10',
+    bgCss: 'linear-gradient(145deg, #12090E 0%, #2A1621 100%)',
+    surface: '#21121A',
+    card: '#2B1822',
+    border: '#593246',
+    dark: true,
+  },
+
+  {
+    id: 'pastel-watercolor',
+    category: 'artistic',
+    name: 'Pastel Watercolor',
+    primary: '#5B3A63',
+    accent: '#D96B8A',
+    bg: '#FDF8F5',
+    bgCss: WORLD_SCENES.watercolor,
+    surface: 'rgba(255, 250, 248, 0.86)',
+    card: 'rgba(255, 255, 255, 0.94)',
+    border: '#E9D5E6',
+    dark: false,
+    font: 'serif',
+  },
+  {
+    id: 'hand-drawn-notebook',
+    category: 'artistic',
+    name: 'Hand-Drawn Grid',
+    primary: '#1E293B',
+    accent: '#E11D48',
+    bg: '#FFFDF7',
+    bgCss: WORLD_SCENES.sketchbook,
+    surface: 'rgba(255, 253, 247, 0.9)',
+    card: '#FFFFFF',
+    border: '#94A3B8',
+    dark: false,
+    font: 'rounded',
+    radius: 'crisp',
+  },
+
+  {
+    id: 'world-soccer',
+    category: 'worlds',
+    name: 'Soccer Stadium',
+    primary: '#14532D',
+    accent: '#16A34A',
+    bg: '#14532D',
+    bgCss: WORLD_SCENES.soccer,
+    surface: 'rgba(240, 253, 244, 0.9)',
+    card: 'rgba(255, 255, 255, 0.96)',
+    border: '#86EFAC',
+    dark: false,
+  },
+  {
+    id: 'world-starwars',
+    category: 'worlds',
+    name: 'Star Wars Galaxy',
+    primary: '#0F172A',
+    accent: '#38BDF8',
+    bg: '#050814',
+    bgCss: WORLD_SCENES.starwars,
+    surface: 'rgba(15, 23, 42, 0.88)',
+    card: 'rgba(22, 33, 58, 0.94)',
+    border: '#1E3A8A',
+    dark: true,
+  },
+  {
+    id: 'world-fortnite',
+    category: 'worlds',
+    name: 'Fortnite Storm',
+    primary: '#4C1D95',
+    accent: '#0284C7',
+    bg: '#2E1065',
+    bgCss: WORLD_SCENES.fortnite,
+    surface: 'rgba(30, 27, 75, 0.88)',
+    card: 'rgba(46, 16, 101, 0.92)',
+    border: '#7C3AED',
+    dark: true,
+  },
+  {
+    id: 'world-roblox',
+    category: 'worlds',
+    name: 'Roblox Studs',
+    primary: '#991B1B',
+    accent: '#DC2626',
+    bg: '#B91C1C',
+    bgCss: WORLD_SCENES.roblox,
+    surface: 'rgba(254, 242, 242, 0.92)',
+    card: 'rgba(255, 255, 255, 0.97)',
+    border: '#FCA5A5',
+    dark: false,
+    radius: 'crisp',
+  },
+  {
+    id: 'world-minecraft',
+    category: 'worlds',
+    name: 'Minecraft Overworld',
+    primary: '#15803D',
+    accent: '#78350F',
+    bg: '#38BDF8',
+    bgCss: WORLD_SCENES.minecraft,
+    surface: 'rgba(240, 253, 244, 0.92)',
+    card: 'rgba(255, 255, 255, 0.97)',
+    border: '#4ADE80',
+    dark: false,
+    radius: 'crisp',
+  },
+  {
+    id: 'world-rookie',
+    category: 'worlds',
+    name: 'The Rookie LAPD Night',
+    primary: '#1E3A8A',
+    accent: '#DC2626',
+    bg: '#090D16',
+    bgCss: WORLD_SCENES.rookie,
+    surface: 'rgba(15, 23, 42, 0.9)',
+    card: 'rgba(23, 37, 84, 0.92)',
+    border: '#2563EB',
+    dark: true,
+  },
+];
+
+const FONT_OPTIONS = [
+  { id: 'sans', name: 'Classic Sans', family: 'ui-sans-serif, system-ui, -apple-system, sans-serif' },
+  { id: 'rounded', name: 'Rounded Soft', family: '"Trebuchet MS", "Nunito", ui-rounded, sans-serif' },
+  { id: 'serif', name: 'Warm Serif', family: 'Georgia, Cambria, "Times New Roman", serif' },
+  { id: 'mono', name: 'Clean Mono', family: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+];
+
+const FONT_MAP = Object.fromEntries(FONT_OPTIONS.map((f) => [f.id, f]));
+
+const RADIUS_OPTIONS = [
+  { id: 'classic', name: 'Classic', card: '16px', inner: '12px', btn: '10px' },
+  { id: 'bubbly', name: 'Bubbly', card: '26px', inner: '18px', btn: '9999px' },
+  { id: 'crisp', name: 'Crisp', card: '8px', inner: '6px', btn: '6px' },
+];
+
+const RADIUS_MAP = Object.fromEntries(RADIUS_OPTIONS.map((r) => [r.id, r]));
+
+const DEFAULT_THEME_CONFIG = {
+  presetId: 'default-velvet',
+  primary: '#243E32',
+  accent: '#3B5E4D',
+  bg: '#F6F2EB',
+  bgCss: '',
+  surface: '#EFE8DC',
+  card: '#FAF7F2',
+  border: '#D9CFC1',
+  dark: false,
+  font: 'sans',
+  radius: 'classic',
+  bgImage: '',
+  bgDim: 35,
+  bgBlur: 4,
+};
+
+function WishlistIcon({ className = 'w-6 h-6' }) {
+  return (
+    <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <rect x="12" y="26" width="40" height="28" rx="5" fill="#FAF7F2" />
+      <rect x="9" y="19" width="46" height="9" rx="3.5" fill="#EFE8DC" />
+      <rect x="29" y="19" width="6" height="35" fill="#F59E0B" />
+      <rect x="12" y="37" width="40" height="5" fill="#F59E0B" />
+      <path d="M32 19C32 19 21 18 19 12.5C17.5 8.5 23 6.5 27 10C30.2 12.8 32 19 32 19Z" fill="#FDE047" />
+      <path d="M32 19C32 19 43 18 45 12.5C46.5 8.5 41 6.5 37 10C33.8 12.8 32 19 32 19Z" fill="#FACC15" />
+    </svg>
+  );
+}
+
+function getBirthdayCountdown(birthdayStr) {
+  if (!birthdayStr || typeof birthdayStr !== 'string') return null;
+  const parts = birthdayStr.trim().split(/\s+/);
+  if (parts.length < 2) return null;
+  const monthIdx = MONTH_INDEX[parts[0].slice(0, 3).toLowerCase()];
+  const day = parseInt(parts[1], 10);
+  if (monthIdx === undefined || !Number.isFinite(day)) return null;
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let nextBday = new Date(now.getFullYear(), monthIdx, day);
+  if (nextBday < today) {
+    nextBday = new Date(now.getFullYear() + 1, monthIdx, day);
+  }
+  const diffDays = Math.round((nextBday - today) / (1000 * 60 * 60 * 24));
+  return {
+    daysUntil: diffDays,
+    isToday: diffDays === 0,
+    isSoon: diffDays > 0 && diffDays <= 14,
+  };
+}
+
+function DraggableSlider({ label, value, min, max, unit = '', onChange }) {
+  const trackRef = useRef(null);
+  const [dragging, setDragging] = useState(false);
+
+  const updateFromClientX = useCallback(
+    (clientX) => {
+      if (!trackRef.current) return;
+      const rect = trackRef.current.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+      const nextVal = Math.round(min + ratio * (max - min));
+      onChange(nextVal);
+    },
+    [min, max, onChange]
+  );
+
+  const handlePointerDown = (e) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!dragging) return;
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerUp = (e) => {
+    if (!dragging) return;
+    setDragging(false);
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+
+  return (
+    <div className="select-none touch-none">
+      <div className="flex justify-between text-xs mb-1.5">
+        <span>{label}</span>
+        <span className="font-semibold">
+          {value}
+          {unit}
+        </span>
+      </div>
+      <div
+        ref={trackRef}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        className="relative h-7 flex items-center cursor-grab active:cursor-grabbing"
+      >
+        <div
+          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+          className="w-full h-2.5 rounded-full border overflow-hidden"
+        >
+          <div
+            style={{ width: `${pct}%`, backgroundColor: 'var(--vw-accent)' }}
+            className="h-full"
+          />
+        </div>
+        <div
+          style={{
+            left: `calc(${pct}% - 10px)`,
+            backgroundColor: 'var(--vw-primary)',
+            borderColor: '#FFFFFF',
+          }}
+          className={`w-5 h-5 rounded-full border-2 shadow-md absolute transition-transform ${
+            dragging ? 'scale-125' : ''
+          }`}
+        />
+      </div>
+    </div>
+  );
+}
+
+function loadSavedTheme() {
+  try {
+    const raw = localStorage.getItem('velvet_theme_v1');
+    return raw ? { ...DEFAULT_THEME_CONFIG, ...JSON.parse(raw) } : DEFAULT_THEME_CONFIG;
+  } catch {
+    return DEFAULT_THEME_CONFIG;
+  }
+}
+
+function compressWallpaper(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1440;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width > height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Image compression unavailable in this browser.'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      resolve(canvas.toDataURL('image/jpeg', 0.72));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read that image file.'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function getDomain(url) {
+  if (!url) return '';
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'Product Link';
+  }
+}
+
+function normalizeUrl(url) {
+  if (!url || !url.trim()) return { valid: true, value: '' };
+  const trimmed = url.trim();
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return { valid: true, value: parsed.href };
+    }
+    return { valid: false, value: '' };
+  } catch {
+    return { valid: false, value: '' };
+  }
+}
+
+function parsePrice(val) {
+  if (val === '' || val === null || val === undefined) return null;
+  const cleaned = String(val).replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  const normalized = parts.length > 1 ? `${parts[0]}.${parts.slice(1).join('')}` : cleaned;
+  if (!normalized || normalized === '.') return null;
+  const num = Number(normalized);
+  return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : null;
+}
+
+function sanitizePriceInput(raw) {
+  const cleaned = raw.replace(/[^0-9.]/g, '');
+  const parts = cleaned.split('.');
+  if (parts.length <= 1) return cleaned;
+  return `${parts[0]}.${parts.slice(1).join('').slice(0, 2)}`;
+}
+
+function sanitizeCode(raw) {
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function generateCandidateCode(boardName) {
+  const base = sanitizeCode(boardName).slice(0, 12) || 'BOARD';
+  return `${base}-${Math.floor(100 + Math.random() * 900)}`;
+}
+
+function denomToUnits(denom) {
+  if (!Number.isInteger(denom) || denom <= 0) return 0;
+  return Math.round(10000 / denom);
+}
+
+function getClaimSummary(claims, currentUserId) {
+  const safeClaims = Array.isArray(claims) ? claims : [];
+  let claimedUnits = 0;
+  let myClaim = null;
+  const others = [];
+
+  for (const c of safeClaims) {
+    const u = denomToUnits(c.denom);
+    claimedUnits += u;
+    if (c.userId === currentUserId) {
+      myClaim = c;
+    } else {
+      others.push(c);
+    }
+  }
+
+  const clampedClaimedUnits = Math.min(10000, claimedUnits);
+  const remainingUnits = Math.max(0, 10000 - clampedClaimedUnits);
+  const isFullyClaimed = remainingUnits < 100;
+
+  return {
+    claimedUnits: clampedClaimedUnits,
+    remainingUnits,
+    isFullyClaimed,
+    myClaim,
+    others,
+    availableDenoms: [1, 2, 3, 4].filter((d) => denomToUnits(d) <= remainingUnits + 5),
+  };
+}
+
+function formatRemainingFraction(remainingUnits) {
+  if (remainingUnits < 100) return '0 (Full)';
+  if (Math.abs(remainingUnits - 5000) < 50) return '1/2 left';
+  if (Math.abs(remainingUnits - 2500) < 50) return '1/4 left';
+  if (Math.abs(remainingUnits - 7500) < 50) return '3/4 left';
+  if (Math.abs(remainingUnits - 3333) < 50) return '1/3 left';
+  if (Math.abs(remainingUnits - 6667) < 50) return '2/3 left';
+  return `${Math.round(remainingUnits / 100)}% left`;
+}
+
+function denomLabel(denom) {
+  if (denom === 1) return '1/1';
+  if (denom === 2) return '1/2';
+  if (denom === 3) return '1/3';
+  if (denom === 4) return '1/4';
+  return `1/${denom}`;
+}
+
+function getErrorMessage(err) {
+  if (!err) return 'Something went wrong.';
+  const fieldErrors = err?.response?.data;
+  if (fieldErrors && typeof fieldErrors === 'object') {
+    const firstKey = Object.keys(fieldErrors)[0];
+    if (firstKey && fieldErrors[firstKey]?.message) {
+      return `${firstKey}: ${fieldErrors[firstKey].message}`;
+    }
+  }
+  return err?.response?.message || err?.message || 'Unable to reach PocketBase server.';
+}
+
+const GiftColumn = memo(function GiftColumn({
+  member,
+  items,
+  currentUser,
+  isBoardManager,
+  onAddItem,
+  onEditItem,
+  onClaimShare,
+  onReleaseShare,
+  onDeleteItem,
+  onBulkDeleteItems,
+}) {
+  const isKid = Boolean(member.isKid);
+  const isManagerOfKid =
+    isKid &&
+    (isBoardManager ||
+      (Array.isArray(member.managerIds) && member.managerIds.includes(currentUser.id)));
+  const isOwnList = !isKid && member.id === currentUser.id;
+  const canEditColumnItems = isOwnList || isManagerOfKid;
+  const isSpoilerProtectedForMe = isOwnList;
+
+  const bdayInfo = useMemo(() => getBirthdayCountdown(member.birthday), [member.birthday]);
+
+  const [sortBy, setSortBy] = useState('newest');
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+
+  const [title, setTitle] = useState('');
+  const [link, setLink] = useState('');
+  const [notes, setNotes] = useState('');
+  const [price, setPrice] = useState('');
+  const [selectedDenom, setSelectedDenom] = useState(1);
+  const [submitting, setSubmitting] = useState(false);
+  const [columnError, setColumnError] = useState('');
+  const [busyItemId, setBusyItemId] = useState('');
+
+  const [editingItemId, setEditingItemId] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editLink, setEditLink] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editPrice, setEditPrice] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const editTitleInputRef = useRef(null);
+
+  const visibleItems = useMemo(() => {
+    const filtered = isSpoilerProtectedForMe ? items.filter((item) => !item.isSecret) : [...items];
+    filtered.sort((a, b) => {
+      if (sortBy === 'oldest') {
+        return new Date(a.created || 0) - new Date(b.created || 0);
+      }
+      if (sortBy === 'price-asc') {
+        const pa = typeof a.currentPrice === 'number' && a.currentPrice > 0 ? a.currentPrice : Infinity;
+        const pbVal = typeof b.currentPrice === 'number' && b.currentPrice > 0 ? b.currentPrice : Infinity;
+        return pa - pbVal;
+      }
+      if (sortBy === 'price-desc') {
+        const pa = typeof a.currentPrice === 'number' && a.currentPrice > 0 ? a.currentPrice : -1;
+        const pbVal = typeof b.currentPrice === 'number' && b.currentPrice > 0 ? b.currentPrice : -1;
+        return pbVal - pa;
+      }
+      return new Date(b.created || 0) - new Date(a.created || 0);
+    });
+    return filtered;
+  }, [items, isSpoilerProtectedForMe, sortBy]);
+
+  useEffect(() => {
+    setEditingItemId('');
+    setColumnError('');
+    setSelectMode(false);
+    setSelectedIds([]);
+    setConfirmDeleteId('');
+    setConfirmBulkDelete(false);
+  }, [member.id]);
+
+  useEffect(() => {
+    if (editingItemId && !visibleItems.some((i) => i.id === editingItemId)) {
+      setEditingItemId('');
+    }
+    setSelectedIds((prev) => prev.filter((id) => visibleItems.some((i) => i.id === id)));
+  }, [editingItemId, visibleItems]);
+
+  useEffect(() => {
+    if (editingItemId && editTitleInputRef.current) {
+      editTitleInputRef.current.focus();
+    }
+  }, [editingItemId]);
+
+  const toggleSelectId = (id) => {
+    setConfirmBulkDelete(false);
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0 || busyItemId) return;
+    setBusyItemId('bulk');
+    setColumnError('');
+    try {
+      await onBulkDeleteItems(selectedIds);
+      setSelectedIds([]);
+      setSelectMode(false);
+      setConfirmBulkDelete(false);
+    } catch (err) {
+      setColumnError(getErrorMessage(err));
+    } finally {
+      setBusyItemId('');
+    }
+  };
+
+  const startEditing = (item) => {
+    if (!canEditColumnItems) return;
+    setColumnError('');
+    setConfirmDeleteId('');
+    setEditingItemId(item.id);
+    setEditTitle(item.title || '');
+    setEditLink(item.link || '');
+    setEditNotes(item.notes || '');
+    setEditPrice(
+      typeof item.currentPrice === 'number' && item.currentPrice > 0
+        ? String(item.currentPrice)
+        : ''
+    );
+  };
+
+  const cancelEditing = useCallback(() => {
+    setEditingItemId('');
+    setEditTitle('');
+    setEditLink('');
+    setEditNotes('');
+    setEditPrice('');
+  }, []);
+
+  const handleSaveEdit = async (e, item) => {
+    e.preventDefault();
+    if (!canEditColumnItems || !editTitle.trim() || savingEdit) return;
+    setColumnError('');
+
+    const normalizedLink = normalizeUrl(editLink);
+    if (!normalizedLink.valid) {
+      setColumnError('Please enter a valid web address (URL) or leave it blank.');
+      return;
+    }
+
+    const nextPrice = parsePrice(editPrice);
+    if (editPrice.trim() && nextPrice === null) {
+      setColumnError('Please enter a valid number for the price.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      let nextOriginalPrice = nextPrice;
+      if (nextPrice !== null) {
+        if (typeof item.originalPrice === 'number' && item.originalPrice > nextPrice) {
+          nextOriginalPrice = item.originalPrice;
+        } else if (typeof item.currentPrice === 'number' && item.currentPrice > nextPrice) {
+          nextOriginalPrice = item.currentPrice;
+        }
+      }
+
+      await onEditItem(item, {
+        title: editTitle.trim(),
+        link: normalizedLink.value,
+        notes: editNotes.trim(),
+        currentPrice: nextPrice,
+        originalPrice: nextOriginalPrice,
+      });
+      cancelEditing();
+    } catch (err) {
+      setColumnError(getErrorMessage(err));
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!title.trim() || submitting) return;
+    setColumnError('');
+
+    const normalizedLink = normalizeUrl(link);
+    if (!normalizedLink.valid) {
+      setColumnError('Please enter a valid web address (URL) or leave it blank.');
+      return;
+    }
+
+    const parsedPrice = parsePrice(price);
+    if (price.trim() && parsedPrice === null) {
+      setColumnError('Please enter a valid number for the price.');
+      return;
+    }
+
+    const secretMode = isKid ? !isManagerOfKid : !isOwnList;
+
+    setSubmitting(true);
+    try {
+      await onAddItem({
+        recipientId: member.id,
+        recipientType: isKid ? 'kid' : 'user',
+        title: title.trim(),
+        link: normalizedLink.value,
+        notes: notes.trim(),
+        price: parsedPrice,
+        initialDenom: secretMode ? selectedDenom : null,
+        isSecret: secretMode,
+      });
+      setTitle('');
+      setLink('');
+      setNotes('');
+      setPrice('');
+      setSelectedDenom(1);
+    } catch (err) {
+      setColumnError(getErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const runItemAction = async (itemId, actionFn) => {
+    if (busyItemId) return;
+    setColumnError('');
+    setBusyItemId(itemId);
+    try {
+      await actionFn();
+      setConfirmDeleteId('');
+    } catch (err) {
+      setColumnError(getErrorMessage(err));
+    } finally {
+      setBusyItemId('');
+    }
+  };
+
+  const headerHighlighted = isOwnList || isManagerOfKid;
+
+  return (
+    <section
+      style={{
+        backgroundColor: 'var(--vw-surface)',
+        borderColor: bdayInfo?.isToday ? '#F59E0B' : 'var(--vw-border)',
+        borderRadius: 'var(--vw-r-card)',
+      }}
+      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border shadow-sm flex flex-col max-h-[calc(100vh-155px)] overflow-hidden backdrop-blur-xs ${
+        bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
+      }`}
+    >
+      <div
+        style={
+          headerHighlighted
+            ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderColor: 'var(--vw-border)' }
+            : { backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+        }
+        className="px-4 py-3.5 border-b space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <h2 className="font-semibold text-base flex items-center gap-1.5">
+              {isKid && <Baby className="w-4 h-4 opacity-85" />}
+              <span>{member.name}</span>
+              {bdayInfo?.isToday && (
+                <span className="inline-flex items-center gap-1 text-amber-400 animate-pulse" title="Birthday Today!">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+              )}
+            </h2>
+
+            {isKid && (
+              <span
+                style={
+                  headerHighlighted
+                    ? { backgroundColor: 'rgba(255,255,255,0.18)', color: '#FFFFFF' }
+                    : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+                }
+                className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border border-transparent"
+              >
+                {isManagerOfKid ? 'Kid · Managed by You' : 'Kid Account'}
+              </span>
+            )}
+
+            <span
+              style={
+                headerHighlighted
+                  ? { backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }
+                  : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-muted)', borderColor: 'var(--vw-border)' }
+              }
+              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-transparent"
+            >
+              <Cake className="w-3 h-3" />
+              <span>{member.birthday}</span>
+            </span>
+
+            {bdayInfo?.isToday && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                <Sparkles className="w-3 h-3" />
+                <span>Birthday Today!</span>
+              </span>
+            )}
+
+            {bdayInfo?.isSoon && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-300">
+                In {bdayInfo.daysUntil} {bdayInfo.daysUntil === 1 ? 'day' : 'days'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <p className={headerHighlighted ? 'text-white/80' : 'opacity-70'}>
+            {visibleItems.length} {visibleItems.length === 1 ? 'idea' : 'ideas'}
+            {isOwnList ? ' · Your List' : isKid ? ` · ${member.name}'s List` : ''}
+          </p>
+
+          <div className="flex items-center gap-1.5">
+            {canEditColumnItems && visibleItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode((prev) => !prev);
+                  setSelectedIds([]);
+                  setConfirmBulkDelete(false);
+                }}
+                style={
+                  selectMode
+                    ? { backgroundColor: '#F59E0B', color: '#1F2937' }
+                    : { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
+                }
+                className="px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              >
+                <CheckSquare className="w-3 h-3" />
+                <span>{selectMode ? 'Done' : 'Select'}</span>
+              </button>
+            )}
+
+            <div
+              style={
+                headerHighlighted
+                  ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
+                  : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+              }
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-transparent"
+            >
+              <ArrowUpDown className="w-3 h-3 opacity-80" />
+              <select
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                aria-label="Sort gifts"
+                className="bg-transparent text-base sm:text-[11px] font-medium focus:outline-none cursor-pointer"
+              >
+                {SORT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id} className="bg-neutral-900 text-white">
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+
+        {selectMode && canEditColumnItems && (
+          <div className="pt-1 flex items-center justify-between gap-2 text-xs bg-black/20 px-2.5 py-1.5 rounded-xl">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds(
+                  selectedIds.length === visibleItems.length ? [] : visibleItems.map((i) => i.id)
+                )
+              }
+              className="text-[11px] underline text-white/90 cursor-pointer"
+            >
+              {selectedIds.length === visibleItems.length ? 'Clear All' : 'Select All'}
+            </button>
+
+            {selectedIds.length > 0 && (
+              confirmBulkDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busyItemId === 'bulk'}
+                    onClick={handleBulkDelete}
+                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    {busyItemId === 'bulk' ? 'Deleting...' : `Confirm Delete (${selectedIds.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBulkDelete(false)}
+                    className="px-2 py-1 rounded-lg bg-white/20 text-white text-[11px] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmBulkDelete(true)}
+                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>Delete ({selectedIds.length})</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {isSpoilerProtectedForMe && (
+        <div
+          style={{
+            backgroundColor: 'var(--vw-card)',
+            borderColor: 'var(--vw-border)',
+            color: 'var(--vw-text)',
+            borderRadius: 'var(--vw-r-inner)',
+          }}
+          className="mx-3 mt-3 px-3 py-2 border text-xs flex items-start gap-2"
+        >
+          <EyeOff style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>
+            <strong>Spoiler Shield Active:</strong> Claimed shares and secret ideas are hidden from you.
+          </span>
+        </div>
+      )}
+
+      {columnError && (
+        <div className="mx-3 mt-3 px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600 flex items-center justify-between gap-2">
+          <span>{columnError}</span>
+          <button
+            type="button"
+            onClick={() => setColumnError('')}
+            aria-label="Dismiss error"
+            className="shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
+        {visibleItems.length === 0 ? (
+          <div
+            style={{
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-muted)',
+              backgroundColor: 'var(--vw-card)',
+              borderRadius: 'var(--vw-r-inner)',
+            }}
+            className="text-center py-8 px-4 text-xs border border-dashed opacity-85"
+          >
+            {isOwnList
+              ? 'Your wishlist is empty. Add something you would love below!'
+              : isKid && isManagerOfKid
+              ? `No gifts on ${member.name}'s account yet. Add ideas below!`
+              : `No ideas on ${member.name}'s list yet. Add a secret idea below!`}
+          </div>
+        ) : (
+          visibleItems.map((item) => {
+            const summary = !isSpoilerProtectedForMe
+              ? getClaimSummary(item.claims, currentUser.id)
+              : {
+                  claimedUnits: 0,
+                  isFullyClaimed: false,
+                  myClaim: null,
+                  others: [],
+                  availableDenoms: [1, 2, 3, 4],
+                  remainingUnits: 10000,
+                };
+
+            const isEditing = canEditColumnItems && editingItemId === item.id;
+            const isSelected = selectedIds.includes(item.id);
+            const hasLink = Boolean(item.link);
+            const hasCurrentPrice = typeof item.currentPrice === 'number' && item.currentPrice > 0;
+            const hasOriginalPrice = typeof item.originalPrice === 'number' && item.originalPrice > 0;
+            const hasPriceDrop = hasCurrentPrice && hasOriginalPrice && item.currentPrice < item.originalPrice;
+            const savingsPercent = hasPriceDrop
+              ? Math.max(1, Math.round(((item.originalPrice - item.currentPrice) / item.originalPrice) * 100))
+              : 0;
+            const isBusy = busyItemId === item.id;
+
+            return (
+              <div
+                key={item.id}
+                style={{
+                  backgroundColor: 'var(--vw-card)',
+                  borderColor: isSelected ? 'var(--vw-accent)' : 'var(--vw-border)',
+                  borderRadius: 'var(--vw-r-inner)',
+                }}
+                className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-75' : 'shadow-xs'} ${
+                  isSelected ? 'ring-2 ring-amber-400/50' : ''
+                }`}
+              >
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => handleSaveEdit(e, item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        cancelEditing();
+                      }
+                    }}
+                    className="p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span style={{ color: 'var(--vw-text)' }} className="text-[11px] font-semibold">
+                        {isOwnList ? 'Editing My Gift Idea' : `Editing ${member.name}'s Gift`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        aria-label="Cancel edit"
+                        className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <input
+                      ref={editTitleInputRef}
+                      type="text"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      placeholder="Gift idea name..."
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                        borderRadius: 'var(--vw-r-btn)',
+                      }}
+                      className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                    />
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={editLink}
+                        onChange={(e) => setEditLink(e.target.value)}
+                        placeholder="Product URL"
+                        style={{
+                          backgroundColor: 'var(--vw-input)',
+                          borderColor: 'var(--vw-border)',
+                          color: 'var(--vw-text)',
+                          borderRadius: 'var(--vw-r-btn)',
+                        }}
+                        className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={editPrice}
+                        onChange={(e) => setEditPrice(sanitizePriceInput(e.target.value))}
+                        placeholder="Price"
+                        style={{
+                          backgroundColor: 'var(--vw-input)',
+                          borderColor: 'var(--vw-border)',
+                          color: 'var(--vw-text)',
+                          borderRadius: 'var(--vw-r-btn)',
+                        }}
+                        className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                      />
+                    </div>
+
+                    <input
+                      type="text"
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                      placeholder="Size / color / note"
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                        borderRadius: 'var(--vw-r-btn)',
+                      }}
+                      className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                    />
+
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <button
+                        type="submit"
+                        disabled={!editTitle.trim() || savingEdit}
+                        style={{
+                          backgroundColor: 'var(--vw-primary)',
+                          color: '#FFFFFF',
+                          borderRadius: 'var(--vw-r-btn)',
+                        }}
+                        className="flex-1 py-1.5 px-2.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                      >
+                        {savingEdit ? 'Saving...' : 'Save Changes'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelEditing}
+                        style={{
+                          backgroundColor: 'var(--vw-surface)',
+                          color: 'var(--vw-text)',
+                          borderColor: 'var(--vw-border)',
+                          borderRadius: 'var(--vw-r-btn)',
+                        }}
+                        className="py-1.5 px-2.5 text-xs font-medium border cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div
+                      onClick={selectMode && canEditColumnItems ? () => toggleSelectId(item.id) : undefined}
+                      className={`p-3.5 ${selectMode && canEditColumnItems ? 'cursor-pointer' : ''}`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        {selectMode && canEditColumnItems && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleSelectId(item.id);
+                            }}
+                            style={{ color: 'var(--vw-accent)' }}
+                            className="mt-0.5 shrink-0 cursor-pointer"
+                          >
+                            {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                          </button>
+                        )}
+
+                        {item.imageUrl && (
+                          <img
+                            src={item.imageUrl}
+                            alt=""
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                            }}
+                            className="w-14 h-14 rounded-lg object-cover shrink-0 border border-black/10"
+                          />
+                        )}
+
+                        <div className="flex-1 min-w-0">
+                          {hasLink && !selectMode ? (
+                            <a href={item.link} target="_blank" rel="noopener noreferrer" className="group block">
+                              <div className="flex items-start justify-between gap-2">
+                                <h3
+                                  style={{ color: 'var(--vw-text)' }}
+                                  className={`font-medium text-sm leading-snug group-hover:underline ${
+                                    summary.isFullyClaimed ? 'line-through opacity-75' : ''
+                                  }`}
+                                >
+                                  {item.title}
+                                </h3>
+                                <ExternalLink style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0 mt-0.5" />
+                              </div>
+
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                <span
+                                  style={{ backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)' }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md"
+                                >
+                                  {getDomain(item.link)}
+                                </span>
+                              </div>
+                            </a>
+                          ) : (
+                            <h3
+                              style={{ color: 'var(--vw-text)' }}
+                              className={`font-medium text-sm leading-snug ${
+                                summary.isFullyClaimed ? 'line-through opacity-75' : ''
+                              }`}
+                            >
+                              {item.title}
+                            </h3>
+                          )}
+
+                          {hasCurrentPrice && (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <span
+                                style={{
+                                  backgroundColor: 'var(--vw-surface)',
+                                  color: 'var(--vw-text)',
+                                  borderColor: 'var(--vw-border)',
+                                }}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border"
+                              >
+                                <DollarSign style={{ color: 'var(--vw-accent)' }} className="w-3 h-3" />
+                                <span>${item.currentPrice.toFixed(2)}</span>
+                              </span>
+
+                              {hasPriceDrop && (
+                                <span
+                                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md"
+                                >
+                                  <TrendingDown className="w-3 h-3" />
+                                  <span>
+                                    Save {savingsPercent}% ·{' '}
+                                    <span className="line-through opacity-80">${item.originalPrice.toFixed(2)}</span>
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {item.notes && (
+                            <p style={{ color: 'var(--vw-muted)' }} className="text-xs mt-2 leading-relaxed">
+                              {item.notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {!isSpoilerProtectedForMe && item.isSecret && (
+                        <div className="mt-2">
+                          <span
+                            style={{ backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)' }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
+                          >
+                            <Lock style={{ color: 'var(--vw-accent)' }} className="w-3 h-3" />
+                            Secret Off-List Gift (Hidden from {member.name})
+                          </span>
+                        </div>
+                      )}
+
+                      {!isSpoilerProtectedForMe && (summary.myClaim || summary.others.length > 0) && (
+                        <div style={{ borderColor: 'var(--vw-border)' }} className="mt-2.5 pt-2 border-t space-y-1.5">
+                          <div style={{ color: 'var(--vw-muted)' }} className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium">Split Status:</span>
+                            <span>{formatRemainingFraction(summary.remainingUnits)}</span>
+                          </div>
+                          <div
+                            style={{ backgroundColor: 'var(--vw-surface)' }}
+                            className="w-full h-1.5 rounded-full overflow-hidden"
+                          >
+                            <div
+                              style={{
+                                width: `${Math.min(100, Math.round(summary.claimedUnits / 100))}%`,
+                                backgroundColor: 'var(--vw-accent)',
+                              }}
+                              className="h-full transition-all duration-300"
+                            />
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {summary.myClaim && (
+                              <span
+                                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md"
+                              >
+                                You: {denomLabel(summary.myClaim.denom)}
+                              </span>
+                            )}
+                            {summary.others.map((c) => (
+                              <span
+                                key={`${c.userId}-${c.denom}`}
+                                style={{ backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)' }}
+                                className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-md"
+                              >
+                                {c.by}: {denomLabel(c.denom)}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div
+                      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                      className="px-3.5 py-2.5 border-t space-y-2"
+                    >
+                      {canEditColumnItems ? (
+                        confirmDeleteId === item.id ? (
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-rose-600">Delete this item?</span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => runItemAction(item.id, () => onDeleteItem(item.id))}
+                                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                {isBusy ? 'Deleting...' : 'Yes, Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId('')}
+                                style={{
+                                  backgroundColor: 'var(--vw-card)',
+                                  color: 'var(--vw-text)',
+                                  borderColor: 'var(--vw-border)',
+                                }}
+                                className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => startEditing(item)}
+                              style={{ color: 'var(--vw-text)' }}
+                              className="text-xs hover:opacity-80 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              className="text-xs text-rose-600 hover:text-rose-700 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <>
+                          {summary.myClaim ? (
+                            confirmDeleteId === item.id ? (
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-medium text-rose-600">Delete secret gift?</span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => runItemAction(item.id, () => onDeleteItem(item.id))}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Yes, Delete
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteId('')}
+                                    style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)' }}
+                                    className="px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => runItemAction(item.id, () => onReleaseShare(item))}
+                                  style={{
+                                    backgroundColor: 'var(--vw-primary)',
+                                    color: '#FFFFFF',
+                                    borderRadius: 'var(--vw-r-btn)',
+                                  }}
+                                  className="flex-1 py-1.5 px-3 text-xs font-medium hover:opacity-90 disabled:opacity-50 transition flex items-center justify-center gap-1.5 cursor-pointer"
+                                >
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Release My {denomLabel(summary.myClaim.denom)} Share</span>
+                                </button>
+
+                                {item.isSecret && (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setConfirmDeleteId(item.id)}
+                                    title="Delete secret gift"
+                                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )
+                          ) : summary.isFullyClaimed ? (
+                            <div
+                              style={{
+                                backgroundColor: 'var(--vw-card)',
+                                color: 'var(--vw-muted)',
+                                borderRadius: 'var(--vw-r-btn)',
+                              }}
+                              className="py-1.5 px-3 text-xs font-medium text-center"
+                            >
+                              Fully Claimed
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1">
+                              {[
+                                { denom: 1, label: 'Full' },
+                                { denom: 2, label: 'Half' },
+                                { denom: 3, label: 'Third' },
+                                { denom: 4, label: 'Quarter' },
+                              ].map((opt) => {
+                                const canTake = summary.availableDenoms.includes(opt.denom);
+                                return (
+                                  <button
+                                    key={opt.denom}
+                                    type="button"
+                                    disabled={!canTake || isBusy}
+                                    onClick={() => runItemAction(item.id, () => onClaimShare(item, opt.denom))}
+                                    style={
+                                      canTake
+                                        ? {
+                                            backgroundColor: 'var(--vw-accent)',
+                                            color: '#FFFFFF',
+                                            borderRadius: 'var(--vw-r-btn)',
+                                          }
+                                        : {
+                                            backgroundColor: 'var(--vw-card)',
+                                            color: 'var(--vw-muted)',
+                                            borderRadius: 'var(--vw-r-btn)',
+                                            opacity: 0.5,
+                                          }
+                                    }
+                                    className="flex-1 py-1.5 px-1.5 text-[11px] font-medium hover:opacity-90 transition cursor-pointer disabled:cursor-not-allowed"
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <form
+        onSubmit={handleSubmit}
+        style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)' }}
+        className="p-3 border-t space-y-2"
+      >
+        <div className="flex items-center justify-between">
+          <span style={{ color: 'var(--vw-text)' }} className="text-xs font-semibold flex items-center gap-1.5">
+            {isOwnList ? (
+              <>
+                <Sparkles style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
+                <span>Add to My Wishlist</span>
+              </>
+            ) : isKid && isManagerOfKid ? (
+              <>
+                <Baby style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
+                <span>Add to {member.name}'s Kid List</span>
+              </>
+            ) : (
+              <>
+                <Lock style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
+                <span>Add Secret Off-List Gift</span>
+              </>
+            )}
+          </span>
+        </div>
+
+        <input
+          type="text"
+          placeholder={
+            isOwnList
+              ? 'Gift idea name...'
+              : isKid && isManagerOfKid
+              ? `Gift idea for ${member.name}...`
+              : `Off-list gift for ${member.name} (hidden)...`
+          }
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          style={{
+            backgroundColor: 'var(--vw-input)',
+            borderColor: 'var(--vw-border)',
+            color: 'var(--vw-text)',
+            borderRadius: 'var(--vw-r-btn)',
+          }}
+          className="w-full px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
+        />
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <input
+            type="text"
+            placeholder="Product URL (optional)"
+            value={link}
+            onChange={(e) => setLink(e.target.value)}
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            placeholder="Price"
+            value={price}
+            onChange={(e) => setPrice(sanitizePriceInput(e.target.value))}
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+        </div>
+
+        <div className={canEditColumnItems ? '' : 'grid grid-cols-2 gap-1.5'}>
+          <input
+            type="text"
+            placeholder="Size / color / note"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+
+          {!canEditColumnItems && (
+            <select
+              value={selectedDenom}
+              onChange={(e) => setSelectedDenom(Number(e.target.value))}
+              aria-label="Your split share"
+              style={{
+                backgroundColor: 'var(--vw-input)',
+                borderColor: 'var(--vw-border)',
+                color: 'var(--vw-text)',
+                borderRadius: 'var(--vw-r-btn)',
+              }}
+              className="w-full px-2 py-1.5 text-base sm:text-xs border focus:outline-none"
+            >
+              {SHARE_OPTIONS.map((opt) => (
+                <option key={opt.denom} value={opt.denom}>
+                  Claim {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <button
+          type="submit"
+          disabled={!title.trim() || submitting}
+          style={{
+            backgroundColor: 'var(--vw-primary)',
+            color: '#FFFFFF',
+            borderRadius: 'var(--vw-r-btn)',
+          }}
+          className="w-full py-2 px-3 disabled:opacity-40 text-xs font-medium flex items-center justify-center gap-1.5 transition hover:opacity-95 cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>
+            {submitting
+              ? 'Saving...'
+              : isOwnList
+              ? 'Add to Wishlist'
+              : isKid && isManagerOfKid
+              ? `Add to ${member.name}'s List`
+              : 'Log Secret Gift'}
+          </span>
+        </button>
+      </form>
+    </section>
+  );
+});
+
+export default function App() {
+  const [user, setUser] = useState(() => (pb.authStore.isValid ? pb.authStore.record : null));
+  const [boards, setBoards] = useState([]);
+  const [activeBoardId, setActiveBoardId] = useState(
+    () => localStorage.getItem('velvet_active_board_id') || ''
+  );
+  const [items, setItems] = useState([]);
+  const [loadingBoards, setLoadingBoards] = useState(false);
+
+  const [theme, setTheme] = useState(loadSavedTheme);
+  const [themeCategory, setThemeCategory] = useState('classic');
+  const [showThemeDrawer, setShowThemeDrawer] = useState(false);
+  const [wallpaperError, setWallpaperError] = useState('');
+  const [dismissedNotice, setDismissedNotice] = useState(false);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('velvet_theme_v1', JSON.stringify(theme));
+    } catch {
+      // Ignore quota errors if storage is full
+    }
+  }, [theme]);
+
+  const themeVars = useMemo(() => {
+    const fontObj = FONT_MAP[theme.font] || FONT_OPTIONS[0];
+    const radiusObj = RADIUS_MAP[theme.radius] || RADIUS_OPTIONS[0];
+    return {
+      '--vw-primary': theme.primary,
+      '--vw-accent': theme.accent,
+      '--vw-bg': theme.bg,
+      '--vw-surface': theme.surface,
+      '--vw-card': theme.card,
+      '--vw-border': theme.border,
+      '--vw-text': theme.dark ? '#F8FAFC' : '#2C221E',
+      '--vw-muted': theme.dark ? '#94A3B8' : '#6B5B51',
+      '--vw-input': theme.dark ? '#0F172A' : '#FFFFFF',
+      '--vw-font': fontObj.family,
+      '--vw-r-card': radiusObj.card,
+      '--vw-r-inner': radiusObj.inner,
+      '--vw-r-btn': radiusObj.btn,
+      fontFamily: fontObj.family,
+      backgroundColor: theme.bg,
+      backgroundImage: theme.bgCss || 'none',
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+      backgroundAttachment: 'fixed',
+      color: theme.dark ? '#F8FAFC' : '#2C221E',
+    };
+  }, [theme]);
+
+  const applyPreset = useCallback((preset) => {
+    setTheme((prev) => ({
+      ...prev,
+      presetId: preset.id,
+      primary: preset.primary,
+      accent: preset.accent,
+      bg: preset.bg,
+      bgCss: preset.bgCss || '',
+      surface: preset.surface,
+      card: preset.card,
+      border: preset.border,
+      dark: preset.dark,
+      font: preset.font || prev.font,
+      radius: preset.radius || prev.radius,
+    }));
+  }, []);
+
+  const resetTheme = useCallback(() => {
+    setWallpaperError('');
+    setTheme(DEFAULT_THEME_CONFIG);
+  }, []);
+
+  const handlePhotoUpload = useCallback(async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setWallpaperError('');
+    try {
+      const compressedDataUrl = await compressWallpaper(file);
+      setTheme((prev) => ({ ...prev, bgImage: compressedDataUrl }));
+    } catch (err) {
+      setWallpaperError(getErrorMessage(err));
+    }
+  }, []);
+
+  const [authMode, setAuthMode] = useState('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [userName, setUserName] = useState('');
+  const [birthMonth, setBirthMonth] = useState('Oct');
+  const [birthDay, setBirthDay] = useState('14');
+  const [authError, setAuthError] = useState('');
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+
+  const [showBoardModal, setShowBoardModal] = useState(false);
+  const [modalTab, setModalTab] = useState('create');
+  const [modalBoardName, setModalBoardName] = useState('');
+  const [modalBoardCode, setModalBoardCode] = useState('');
+  const [modalError, setModalError] = useState('');
+  const [modalSubmitting, setModalSubmitting] = useState(false);
+
+  // Kid Accounts & Board Managers state
+  const [showKidModal, setShowKidModal] = useState(false);
+  const [kidName, setKidName] = useState('');
+  const [kidBirthMonth, setKidBirthMonth] = useState('May');
+  const [kidBirthDay, setKidBirthDay] = useState('01');
+  const [kidError, setKidError] = useState('');
+  const [kidSubmitting, setKidSubmitting] = useState(false);
+
+  const [showManagersModal, setShowManagersModal] = useState(false);
+  const [managerError, setManagerError] = useState('');
+  const [managerBusy, setManagerBusy] = useState(false);
+
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [activeColumnIdx, setActiveColumnIdx] = useState(0);
+  const boardRef = useRef(null);
+  const scrollRafRef = useRef(null);
+
+  const openBoardModal = useCallback((defaultTab = 'create') => {
+    setModalTab(defaultTab);
+    setModalError('');
+    setModalBoardName('');
+    setModalBoardCode('');
+    setShowBoardModal(true);
+  }, []);
+
+  useEffect(() => {
+    const unsub = pb.authStore.onChange((_token, record) => {
+      setUser(record);
+    });
+    if (pb.authStore.isValid) {
+      pb.collection('users')
+        .authRefresh()
+        .catch(() => {
+          pb.authStore.clear();
+          setUser(null);
+        });
+    }
+    return () => unsub();
+  }, []);
+
+  const loadUserBoards = useCallback(async (userId) => {
+    setLoadingBoards(true);
+    try {
+      const records = await pb.collection('boards').getFullList({
+        filter: `members.id ?= "${userId}"`,
+        expand: 'members',
+        sort: 'created',
+      });
+      setBoards(records);
+      setActiveBoardId((prev) => {
+        if (prev && records.some((b) => b.id === prev)) return prev;
+        const firstId = records[0]?.id || '';
+        if (firstId) localStorage.setItem('velvet_active_board_id', firstId);
+        return firstId;
+      });
+    } catch (err) {
+      console.error('Failed to load boards:', err);
+    } finally {
+      setLoadingBoards(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.id) {
+      loadUserBoards(user.id);
+    } else {
+      setBoards([]);
+      setItems([]);
+    }
+  }, [user?.id, loadUserBoards]);
+
+  const currentBoard = useMemo(
+    () => boards.find((b) => b.id === activeBoardId) || boards[0] || null,
+    [boards, activeBoardId]
+  );
+
+  useEffect(() => {
+    if (!currentBoard?.id || !user?.id) return;
+
+    let unsubscribeFn = null;
+    pb.collection('boards')
+      .subscribe(currentBoard.id, async (e) => {
+        if (e.action === 'update' || e.action === 'create') {
+          try {
+            const refreshed = await pb.collection('boards').getOne(currentBoard.id, {
+              expand: 'members',
+            });
+            setBoards((prev) => prev.map((b) => (b.id === refreshed.id ? refreshed : b)));
+          } catch {
+            // Ignore transient refresh errors
+          }
+        }
+      })
+      .then((unsub) => {
+        unsubscribeFn = unsub;
+      })
+      .catch(() => {});
+
+    return () => {
+      if (typeof unsubscribeFn === 'function') unsubscribeFn();
+    };
+  }, [currentBoard?.id, user?.id]);
+
+  const boardMembers = useMemo(() => {
+    if (!currentBoard) return [];
+    const expanded = currentBoard.expand?.members;
+    if (Array.isArray(expanded) && expanded.length > 0) return expanded;
+    return user ? [user] : [];
+  }, [currentBoard, user]);
+
+  // Board managers: explicit board.managers if non-empty, otherwise first member/creator
+  const managerIds = useMemo(() => {
+    if (!currentBoard) return [];
+    if (Array.isArray(currentBoard.managers) && currentBoard.managers.length > 0) {
+      return currentBoard.managers;
+    }
+    const firstMemberId = Array.isArray(currentBoard.members) && currentBoard.members[0];
+    return firstMemberId ? [firstMemberId] : user?.id ? [user.id] : [];
+  }, [currentBoard, user?.id]);
+
+  const isCurrentUserManager = Boolean(user?.id && managerIds.includes(user.id));
+
+  const kidProfiles = useMemo(() => {
+    if (!currentBoard || !Array.isArray(currentBoard.kidProfiles)) return [];
+    return currentBoard.kidProfiles.map((k) => ({
+      ...k,
+      isKid: true,
+      managerIds: Array.isArray(k.managerIds) ? k.managerIds : [],
+    }));
+  }, [currentBoard]);
+
+  // Combined columns: adult members + kid accounts
+  const boardColumns = useMemo(() => {
+    return [...boardMembers, ...kidProfiles];
+  }, [boardMembers, kidProfiles]);
+
+  const upcomingBirthdays = useMemo(() => {
+    return boardColumns
+      .map((m, idx) => ({
+        member: m,
+        idx,
+        info: getBirthdayCountdown(m.birthday),
+      }))
+      .filter((entry) => entry.info && (entry.info.isToday || entry.info.isSoon))
+      .sort((a, b) => a.info.daysUntil - b.info.daysUntil);
+  }, [boardColumns]);
+
+  const myColumnIdx = useMemo(
+    () => boardColumns.findIndex((m) => !m.isKid && m.id === user?.id),
+    [boardColumns, user?.id]
+  );
+
+  useEffect(() => {
+    if (boardColumns.length === 0) {
+      setActiveColumnIdx(0);
+      return;
+    }
+    setActiveColumnIdx((prev) => Math.min(prev, boardColumns.length - 1));
+  }, [boardColumns.length]);
+
+  useEffect(() => {
+    if (!currentBoard?.id || !user?.id) {
+      setItems([]);
+      return;
+    }
+
+    let cancelled = false;
+    const fetchItems = async () => {
+      try {
+        const list = await pb.collection('items').getFullList({
+          filter: `board = "${currentBoard.id}"`,
+          sort: 'created',
+        });
+        if (!cancelled) setItems(list);
+      } catch (err) {
+        console.error('Failed to load items:', err);
+      }
+    };
+
+    fetchItems();
+
+    let unsubscribeFn = null;
+    pb.collection('items')
+      .subscribe('*', (e) => {
+        if (e.record?.board !== currentBoard.id) return;
+        if (e.action === 'create') {
+          setItems((prev) => (prev.some((i) => i.id === e.record.id) ? prev : [...prev, e.record]));
+        } else if (e.action === 'update') {
+          setItems((prev) => prev.map((i) => (i.id === e.record.id ? e.record : i)));
+        } else if (e.action === 'delete') {
+          setItems((prev) => prev.filter((i) => i.id !== e.record.id));
+        }
+      })
+      .then((unsub) => {
+        unsubscribeFn = unsub;
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (typeof unsubscribeFn === 'function') unsubscribeFn();
+    };
+  }, [currentBoard?.id, user?.id]);
+
+  const itemsByRecipient = useMemo(() => {
+    const map = {};
+    for (const item of items) {
+      if (!map[item.recipient]) map[item.recipient] = [];
+      map[item.recipient].push(item);
+    }
+    return map;
+  }, [items]);
+
+  const formatBirthday = (m, d) => `${m} ${String(d).padStart(2, '0')}`;
+
+  const scrollToColumn = useCallback(
+    (index) => {
+      if (!boardRef.current || boardColumns.length === 0) return;
+      const clamped = Math.max(0, Math.min(index, boardColumns.length - 1));
+      setActiveColumnIdx(clamped);
+      const columnEl = boardRef.current.children[clamped];
+      if (columnEl) {
+        columnEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      }
+    },
+    [boardColumns.length]
+  );
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setAuthError('Please enter your email and password.');
+      return;
+    }
+
+    setAuthSubmitting(true);
+    try {
+      if (authMode === 'signup') {
+        const cleanName = userName.trim();
+        if (!cleanName) {
+          setAuthError('Please enter your display name.');
+          setAuthSubmitting(false);
+          return;
+        }
+        if (password.length < 8) {
+          setAuthError('Password must be at least 8 characters.');
+          setAuthSubmitting(false);
+          return;
+        }
+        await pb.collection('users').create({
+          email: cleanEmail,
+          password,
+          passwordConfirm: password,
+          name: cleanName,
+          birthday: formatBirthday(birthMonth, birthDay),
+          emailVisibility: true,
+        });
+      }
+      await pb.collection('users').authWithPassword(cleanEmail, password);
+      setPassword('');
+    } catch (err) {
+      setAuthError(getErrorMessage(err));
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleCreateOrJoinBoard = async (e) => {
+    e.preventDefault();
+    if (!user?.id || modalSubmitting) return;
+    setModalError('');
+    setModalSubmitting(true);
+
+    try {
+      if (modalTab === 'create') {
+        const cleanName = modalBoardName.trim();
+        if (!cleanName) {
+          setModalError('Enter a name for the board (e.g., Family Christmas 2026).');
+          setModalSubmitting(false);
+          return;
+        }
+
+        const customCode = sanitizeCode(modalBoardCode);
+        if (modalBoardCode.trim() && !customCode) {
+          setModalError('Invite code must contain letters or numbers.');
+          setModalSubmitting(false);
+          return;
+        }
+
+        let created = null;
+        let lastErr = null;
+        const maxAttempts = customCode ? 1 : 5;
+
+        for (let i = 0; i < maxAttempts; i += 1) {
+          const code = customCode || generateCandidateCode(cleanName);
+          try {
+            created = await pb.collection('boards').create(
+              {
+                name: cleanName,
+                code,
+                members: [user.id],
+                managers: [user.id],
+                kidProfiles: [],
+              },
+              { expand: 'members' }
+            );
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+
+        if (!created) {
+          setModalError(
+            customCode
+              ? 'That invite code is already taken. Try a different code.'
+              : getErrorMessage(lastErr)
+          );
+          setModalSubmitting(false);
+          return;
+        }
+
+        setBoards((prev) => [...prev, created]);
+        setActiveBoardId(created.id);
+        localStorage.setItem('velvet_active_board_id', created.id);
+        setModalBoardName('');
+        setModalBoardCode('');
+        setShowBoardModal(false);
+        requestAnimationFrame(() => scrollToColumn(0));
+      } else {
+        const code = sanitizeCode(modalBoardCode);
+        if (!code) {
+          setModalError('Enter a board invite code.');
+          setModalSubmitting(false);
+          return;
+        }
+
+        let found = null;
+        try {
+          found = await pb.collection('boards').getFirstListItem(`code = "${code}"`, {
+            expand: 'members',
+          });
+        } catch {
+          setModalError(`No board found with code "${code}".`);
+          setModalSubmitting(false);
+          return;
+        }
+
+        const currentMemberIds = Array.isArray(found.members) ? found.members : [];
+        let updatedBoard = found;
+
+        if (!currentMemberIds.includes(user.id)) {
+          updatedBoard = await pb.collection('boards').update(
+            found.id,
+            { members: [...currentMemberIds, user.id] },
+            { expand: 'members' }
+          );
+        }
+
+        setBoards((prev) =>
+          prev.some((b) => b.id === updatedBoard.id)
+            ? prev.map((b) => (b.id === updatedBoard.id ? updatedBoard : b))
+            : [...prev, updatedBoard]
+        );
+        setActiveBoardId(updatedBoard.id);
+        localStorage.setItem('velvet_active_board_id', updatedBoard.id);
+        setModalBoardCode('');
+        setShowBoardModal(false);
+        requestAnimationFrame(() => scrollToColumn(0));
+      }
+    } catch (err) {
+      setModalError(getErrorMessage(err));
+    } finally {
+      setModalSubmitting(false);
+    }
+  };
+
+  const handleAddKidAccount = async (e) => {
+    e.preventDefault();
+    if (!currentBoard?.id || !user?.id || kidSubmitting) return;
+    const cleanName = kidName.trim();
+    if (!cleanName) {
+      setKidError("Enter the child's name.");
+      return;
+    }
+
+    setKidError('');
+    setKidSubmitting(true);
+    try {
+      const existingKids = Array.isArray(currentBoard.kidProfiles) ? currentBoard.kidProfiles : [];
+      const nextKids = [
+        ...existingKids,
+        {
+          id: `kid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          name: cleanName,
+          birthday: formatBirthday(kidBirthMonth, kidBirthDay),
+          managerIds: Array.from(new Set([...managerIds, user.id])),
+        },
+      ];
+
+      const updated = await pb.collection('boards').update(
+        currentBoard.id,
+        { kidProfiles: nextKids },
+        { expand: 'members' }
+      );
+      setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+      setKidName('');
+      setKidError('');
+      setShowKidModal(false);
+      requestAnimationFrame(() => scrollToColumn(boardMembers.length + nextKids.length - 1));
+    } catch (err) {
+      setKidError(getErrorMessage(err));
+    } finally {
+      setKidSubmitting(false);
+    }
+  };
+
+  const handleRemoveKidAccount = async (kidId) => {
+    if (!currentBoard?.id || !isCurrentUserManager || managerBusy) return;
+    setManagerError('');
+    setManagerBusy(true);
+    try {
+      const existingKids = Array.isArray(currentBoard.kidProfiles) ? currentBoard.kidProfiles : [];
+      const nextKids = existingKids.filter((k) => k.id !== kidId);
+      const updated = await pb.collection('boards').update(
+        currentBoard.id,
+        { kidProfiles: nextKids },
+        { expand: 'members' }
+      );
+      setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    } catch (err) {
+      setManagerError(getErrorMessage(err));
+    } finally {
+      setManagerBusy(false);
+    }
+  };
+
+  const handleToggleManager = async (targetUserId) => {
+    if (!currentBoard?.id || !isCurrentUserManager || managerBusy) return;
+    setManagerError('');
+    setManagerBusy(true);
+    try {
+      const currentSet = new Set(managerIds);
+      if (currentSet.has(targetUserId)) {
+        if (currentSet.size <= 1) {
+          setManagerError('A board must have at least one manager.');
+          setManagerBusy(false);
+          return;
+        }
+        currentSet.delete(targetUserId);
+      } else {
+        currentSet.add(targetUserId);
+      }
+
+      const updated = await pb.collection('boards').update(
+        currentBoard.id,
+        { managers: Array.from(currentSet) },
+        { expand: 'members' }
+      );
+      setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+    } catch (err) {
+      setManagerError(getErrorMessage(err));
+    } finally {
+      setManagerBusy(false);
+    }
+  };
+
+  const handleAddItem = useCallback(
+    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret }) => {
+      if (!currentBoard?.id || !user?.id) return;
+      const created = await pb.collection('items').create({
+        board: currentBoard.id,
+        recipient: recipientId,
+        recipientType: recipientType || 'user',
+        title,
+        link,
+        notes,
+        currentPrice: price,
+        originalPrice: price,
+        claims:
+          isSecret && initialDenom
+            ? [{ userId: user.id, by: user.name, denom: initialDenom }]
+            : [],
+        isSecret,
+      });
+      setItems((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, created]));
+    },
+    [currentBoard?.id, user]
+  );
+
+  const handleEditItem = useCallback(
+    async (item, updates) => {
+      if (!user?.id) throw new Error('Not signed in.');
+      const isOwn = item.recipient === user.id;
+      const isKidItem =
+        item.recipientType === 'kid' ||
+        (typeof item.recipient === 'string' && item.recipient.startsWith('kid_'));
+      const canManageKid =
+        isKidItem &&
+        (isCurrentUserManager ||
+          kidProfiles.some(
+            (k) => k.id === item.recipient && Array.isArray(k.managerIds) && k.managerIds.includes(user.id)
+          ));
+
+      if (!isOwn && !canManageKid) {
+        throw new Error('You do not have permission to edit this gift.');
+      }
+      const updated = await pb.collection('items').update(item.id, updates);
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    },
+    [user?.id, isCurrentUserManager, kidProfiles]
+  );
+
+  const handleClaimShare = useCallback(
+    async (item, denom) => {
+      if (!user?.id) return;
+      const latestItem = await pb.collection('items').getOne(item.id).catch(() => item);
+      const existingClaims = Array.isArray(latestItem.claims) ? latestItem.claims : [];
+      if (existingClaims.some((c) => c.userId === user.id)) {
+        setItems((prev) => prev.map((i) => (i.id === latestItem.id ? latestItem : i)));
+        return;
+      }
+
+      const usedUnits = existingClaims.reduce((acc, c) => acc + denomToUnits(c.denom), 0);
+      const requestedUnits = denomToUnits(denom);
+      if (requestedUnits <= 0 || usedUnits + requestedUnits > 10005) {
+        setItems((prev) => prev.map((i) => (i.id === latestItem.id ? latestItem : i)));
+        throw new Error('Not enough remaining share left on this gift.');
+      }
+
+      const nextClaims = [...existingClaims, { userId: user.id, by: user.name, denom }];
+      const updated = await pb.collection('items').update(item.id, { claims: nextClaims });
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    },
+    [user]
+  );
+
+  const handleReleaseShare = useCallback(
+    async (item) => {
+      if (!user?.id) return;
+      const latestItem = await pb.collection('items').getOne(item.id).catch(() => item);
+      const existingClaims = Array.isArray(latestItem.claims) ? latestItem.claims : [];
+      const nextClaims = existingClaims.filter((c) => c.userId !== user.id);
+      const updated = await pb.collection('items').update(item.id, { claims: nextClaims });
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    },
+    [user]
+  );
+
+  const handleDeleteItem = useCallback(async (itemId) => {
+    await pb.collection('items').delete(itemId);
+    setItems((prev) => prev.filter((i) => i.id !== itemId));
+  }, []);
+
+  const handleBulkDeleteItems = useCallback(async (itemIds) => {
+    await Promise.all(itemIds.map((id) => pb.collection('items').delete(id)));
+    const idSet = new Set(itemIds);
+    setItems((prev) => prev.filter((i) => !idSet.has(i.id)));
+  }, []);
+
+  const handleSignOut = () => {
+    pb.authStore.clear();
+    localStorage.removeItem('velvet_active_board_id');
+    setUser(null);
+    setBoards([]);
+    setItems([]);
+  };
+
+  const handleBoardScroll = () => {
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const container = boardRef.current;
+      if (!container) return;
+      const center = container.scrollLeft + container.clientWidth / 2;
+      let closestIdx = 0;
+      let closestDist = Infinity;
+      const children = container.children;
+      for (let i = 0; i < children.length; i += 1) {
+        const child = children[i];
+        const childCenter = child.offsetLeft + child.offsetWidth / 2;
+        const dist = Math.abs(center - childCenter);
+        if (dist < closestDist) {
+          closestDist = dist;
+          closestIdx = i;
+        }
+      }
+      setActiveColumnIdx((prev) => (prev === closestIdx ? prev : closestIdx));
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    };
+  }, []);
+
+  const copyBoardCode = () => {
+    if (!currentBoard) return;
+    navigator.clipboard?.writeText(currentBoard.code);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  if (!user) {
+    return (
+      <div style={themeVars} className="min-h-screen flex flex-col justify-center items-center p-4">
+        <div
+          style={{
+            backgroundColor: 'var(--vw-card)',
+            borderColor: 'var(--vw-border)',
+            borderRadius: 'var(--vw-r-card)',
+          }}
+          className="w-full max-w-md border shadow-lg overflow-hidden"
+        >
+          <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-6 py-7 text-center">
+            <div
+              style={{ backgroundColor: 'var(--vw-accent)' }}
+              className="inline-flex items-center justify-center w-14 h-14 rounded-2xl mb-3 p-2 shadow-inner"
+            >
+              <WishlistIcon className="w-full h-full" />
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight">Velvet Wishlist</h1>
+            <p className="text-sm text-white/80 mt-1">
+              Sign in once to stay connected across all your family gift boards.
+            </p>
+          </div>
+
+          <div className="p-6">
+            <div
+              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl mb-5 border"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError('');
+                }}
+                style={authMode === 'login' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthError('');
+                }}
+                style={authMode === 'signup' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
+              >
+                Create Account
+              </button>
+            </div>
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              {authMode === 'signup' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                      Your Name *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="e.g., Matthew"
+                      value={userName}
+                      onChange={(e) => setUserName(e.target.value)}
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                      }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                      Your Birthday *
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={birthMonth}
+                        onChange={(e) => setBirthMonth(e.target.value)}
+                        style={{
+                          backgroundColor: 'var(--vw-input)',
+                          borderColor: 'var(--vw-border)',
+                          color: 'var(--vw-text)',
+                        }}
+                        className="px-2.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                      >
+                        {MONTHS.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={birthDay}
+                        onChange={(e) => setBirthDay(e.target.value)}
+                        style={{
+                          backgroundColor: 'var(--vw-input)',
+                          borderColor: 'var(--vw-border)',
+                          color: 'var(--vw-text)',
+                        }}
+                        className="px-2.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                      >
+                        {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                  Email Address *
+                </label>
+                <input
+                  type="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  style={{
+                    backgroundColor: 'var(--vw-input)',
+                    borderColor: 'var(--vw-border)',
+                    color: 'var(--vw-text)',
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                  Password *
+                </label>
+                <input
+                  type="password"
+                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder={authMode === 'signup' ? 'At least 8 characters' : '••••••••'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={{
+                    backgroundColor: 'var(--vw-input)',
+                    borderColor: 'var(--vw-border)',
+                    color: 'var(--vw-text)',
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                />
+              </div>
+
+              {authError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                className="w-full py-3 px-4 rounded-xl disabled:opacity-50 font-medium flex items-center justify-center gap-2 transition shadow-sm cursor-pointer"
+              >
+                <span>
+                  {authSubmitting ? 'Please wait...' : authMode === 'login' ? 'Sign In' : 'Create Account'}
+                </span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!loadingBoards && boards.length === 0) {
+    return (
+      <div style={themeVars} className="min-h-screen flex flex-col justify-center items-center p-4">
+        <div
+          style={{
+            backgroundColor: 'var(--vw-card)',
+            borderColor: 'var(--vw-border)',
+            borderRadius: 'var(--vw-r-card)',
+          }}
+          className="w-full max-w-md border shadow-lg overflow-hidden"
+        >
+          <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-6 py-6 flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-semibold">Welcome, {user.name}!</h1>
+              <p className="text-xs text-white/80 mt-0.5">
+                Create a named gift board or join one with an invite code.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+              className="text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+
+          <div className="p-6">
+            <div
+              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+              className="grid grid-cols-2 gap-1 p-1 rounded-xl mb-5 border"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTab('create');
+                  setModalError('');
+                }}
+                style={modalTab === 'create' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
+              >
+                Create Named Board
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModalTab('join');
+                  setModalError('');
+                }}
+                style={modalTab === 'join' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
+              >
+                Join with Code
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateOrJoinBoard} className="space-y-4">
+              {modalTab === 'create' && (
+                <div>
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                    Board Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Family Christmas 2026"
+                    value={modalBoardName}
+                    onChange={(e) => setModalBoardName(e.target.value)}
+                    style={{
+                      backgroundColor: 'var(--vw-input)',
+                      borderColor: 'var(--vw-border)',
+                      color: 'var(--vw-text)',
+                    }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1.5">
+                  {modalTab === 'create' ? 'Custom Invite Code (Optional)' : 'Board Invite Code *'}
+                </label>
+                <input
+                  type="text"
+                  placeholder={modalTab === 'create' ? 'Leave blank to auto-generate' : 'e.g., FAMILY-XMAS'}
+                  value={modalBoardCode}
+                  onChange={(e) => setModalBoardCode(e.target.value)}
+                  style={{
+                    backgroundColor: 'var(--vw-input)',
+                    borderColor: 'var(--vw-border)',
+                    color: 'var(--vw-text)',
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border uppercase text-base sm:text-sm"
+                />
+              </div>
+
+              {modalError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600">
+                  {modalError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={modalSubmitting}
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                className="w-full py-3 px-4 rounded-xl disabled:opacity-50 font-medium flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>{modalTab === 'create' ? 'Create Board' : 'Join Board'}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const filteredPresets = THEME_PRESETS.filter((p) => p.category === themeCategory);
+
+  return (
+    <div style={themeVars} className="min-h-screen flex flex-col relative">
+      {theme.bgImage && (
+        <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
+          <img
+            src={theme.bgImage}
+            alt=""
+            style={{ filter: `blur(${theme.bgBlur}px)`, transform: 'scale(1.06)' }}
+            className="w-full h-full object-cover"
+          />
+          <div
+            style={{ backgroundColor: `rgba(0, 0, 0, ${theme.bgDim / 100})` }}
+            className="absolute inset-0"
+          />
+        </div>
+      )}
+
+      <header
+        style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+        className="px-4 py-3 shadow-md sticky top-0 z-20"
+      >
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div
+              style={{ backgroundColor: 'var(--vw-accent)' }}
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 p-1 shadow-xs"
+            >
+              <WishlistIcon className="w-full h-full" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5 bg-black/25 px-2.5 py-1 rounded-xl border border-white/15">
+                  <FolderKanban className="w-3.5 h-3.5 text-white/80" />
+                  <select
+                    value={currentBoard?.id || ''}
+                    onChange={(e) => {
+                      if (e.target.value === '__NEW__') {
+                        openBoardModal('create');
+                        return;
+                      }
+                      setActiveBoardId(e.target.value);
+                      localStorage.setItem('velvet_active_board_id', e.target.value);
+                      requestAnimationFrame(() => scrollToColumn(0));
+                    }}
+                    className="bg-transparent text-base sm:text-sm font-semibold text-white focus:outline-none cursor-pointer"
+                  >
+                    {boards.map((b) => (
+                      <option key={b.id} value={b.id} className="bg-neutral-900 text-white">
+                        {b.name}
+                      </option>
+                    ))}
+                    <option value="__NEW__" className="bg-neutral-900 text-emerald-300">
+                      + Create or Join Another Board...
+                    </option>
+                  </select>
+                </div>
+
+                {currentBoard && (
+                  <button
+                    type="button"
+                    onClick={copyBoardCode}
+                    title="Copy Board Invite Code"
+                    className="inline-flex items-center gap-1.5 text-xs bg-black/25 hover:bg-black/40 text-white/90 px-2.5 py-1 rounded-full border border-white/15 transition cursor-pointer"
+                  >
+                    <span>Code: {currentBoard.code}</span>
+                    {copiedCode ? <Check className="w-3 h-3 text-emerald-300" /> : <Copy className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+
+              <p className="text-xs text-white/80 mt-0.5 flex flex-wrap items-center gap-1.5">
+                <span>
+                  Signed in as <strong className="text-white">{user.name}</strong>
+                </span>
+                {isCurrentUserManager && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.2 rounded-full bg-white/15 text-white">
+                    <ShieldCheck className="w-3 h-3" />
+                    Manager
+                  </span>
+                )}
+                <span>·</span>
+                <span className="inline-flex items-center gap-1">
+                  <Cake className="w-3 h-3 text-white/75" />
+                  {user.birthday}
+                </span>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+            {currentBoard && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKidError('');
+                    setKidName('');
+                    setShowKidModal(true);
+                  }}
+                  style={{ backgroundColor: 'var(--vw-accent)' }}
+                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl text-white font-medium hover:opacity-90 transition cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Add Kid</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setManagerError('');
+                    setShowManagersModal(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Managers</span>
+                  <span>({managerIds.length})</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowThemeDrawer(true)}
+              style={{ backgroundColor: 'var(--vw-accent)' }}
+              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl text-white font-medium hover:opacity-90 transition cursor-pointer"
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Theme</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openBoardModal('create')}
+              className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-medium border border-white/15 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Boards</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sign Out"
+              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white border border-white/15 transition cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {!dismissedNotice && upcomingBirthdays.length > 0 && (
+        <div
+          style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+          className="px-4 py-2 text-xs relative z-10 shadow-xs"
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Bell className="w-3.5 h-3.5 shrink-0" />
+              {upcomingBirthdays.map((entry) => (
+                <button
+                  key={entry.member.id}
+                  type="button"
+                  onClick={() => scrollToColumn(entry.idx)}
+                  className="inline-flex items-center gap-1 bg-black/20 hover:bg-black/30 px-2.5 py-0.5 rounded-full font-medium cursor-pointer"
+                >
+                  {entry.info.isToday ? (
+                    <>
+                      <Sparkles className="w-3 h-3 text-amber-300" />
+                      <span>Today is {entry.member.name}'s Birthday!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cake className="w-3 h-3" />
+                      <span>
+                        {entry.member.name}'s birthday is in {entry.info.daysUntil}{' '}
+                        {entry.info.daysUntil === 1 ? 'day' : 'days'} ({entry.member.birthday})
+                      </span>
+                    </>
+                  )}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setDismissedNotice(true)}
+              aria-label="Dismiss birthday alert"
+              className="p-1 rounded hover:bg-black/20 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div
+        style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+        className="border-b px-4 py-2.5 relative z-10 backdrop-blur-xs"
+      >
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 overflow-x-auto py-0.5">
+            {myColumnIdx !== -1 && activeColumnIdx !== myColumnIdx && (
+              <button
+                type="button"
+                onClick={() => scrollToColumn(myColumnIdx)}
+                style={{
+                  backgroundColor: 'var(--vw-accent)',
+                  color: '#FFFFFF',
+                }}
+                className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>My List</span>
+              </button>
+            )}
+
+            {boardColumns.map((member, idx) => {
+              const isMe = !member.isKid && member.id === user.id;
+              const isActive = idx === activeColumnIdx;
+              const bday = getBirthdayCountdown(member.birthday);
+              return (
+                <button
+                  type="button"
+                  key={member.id}
+                  onClick={() => scrollToColumn(idx)}
+                  style={
+                    isActive
+                      ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
+                      : {
+                          backgroundColor: 'var(--vw-card)',
+                          color: 'var(--vw-text)',
+                          borderColor: 'var(--vw-border)',
+                        }
+                  }
+                  className="shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium transition flex items-center gap-1.5 border cursor-pointer"
+                >
+                  {member.isKid && <Baby className="w-3.5 h-3.5 opacity-80" />}
+                  <span>{isMe ? `${member.name} (You)` : member.name}</span>
+                  {bday?.isToday && <Sparkles className="w-3.5 h-3.5 text-amber-400" />}
+                  {bday?.isSoon && (
+                    <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-amber-400/25 text-amber-600 dark:text-amber-300">
+                      {bday.daysUntil}d
+                    </span>
+                  )}
+                  <span className={`text-[11px] ${isActive ? 'text-white/80' : 'opacity-65'}`}>
+                    · {member.birthday}
+                  </span>
+                  {isMe && <EyeOff className="w-3 h-3 opacity-80" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => scrollToColumn(activeColumnIdx - 1)}
+              disabled={activeColumnIdx === 0}
+              style={{
+                backgroundColor: 'var(--vw-card)',
+                borderColor: 'var(--vw-border)',
+                color: 'var(--vw-text)',
+              }}
+              className="p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => scrollToColumn(activeColumnIdx + 1)}
+              disabled={activeColumnIdx >= boardColumns.length - 1}
+              style={{
+                backgroundColor: 'var(--vw-card)',
+                borderColor: 'var(--vw-border)',
+                color: 'var(--vw-text)',
+              }}
+              className="p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {loadingBoards && !currentBoard ? (
+        <div className="flex-1 flex items-center justify-center text-sm opacity-75 gap-2 relative z-10">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span>Loading your family boards...</span>
+        </div>
+      ) : (
+        <main
+          ref={boardRef}
+          onScroll={handleBoardScroll}
+          className="flex-1 flex gap-4 overflow-x-auto snap-x snap-mandatory px-4 py-5 items-start max-w-7xl w-full mx-auto relative z-10"
+        >
+          {boardColumns.map((member) => (
+            <GiftColumn
+              key={member.id}
+              member={member}
+              items={itemsByRecipient[member.id] || []}
+              currentUser={user}
+              isBoardManager={isCurrentUserManager}
+              onAddItem={handleAddItem}
+              onEditItem={handleEditItem}
+              onClaimShare={handleClaimShare}
+              onReleaseShare={handleReleaseShare}
+              onDeleteItem={handleDeleteItem}
+              onBulkDeleteItems={handleBulkDeleteItems}
+            />
+          ))}
+        </main>
+      )}
+
+      {showKidModal && currentBoard && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div
+            style={{
+              backgroundColor: 'var(--vw-card)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-card)',
+            }}
+            className="w-full max-w-md border shadow-xl overflow-hidden"
+          >
+            <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Baby className="w-4 h-4" />
+                <h3 className="font-semibold text-base">Kid Accounts · {currentBoard.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowKidModal(false)}
+                className="text-xs text-white/80 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <form onSubmit={handleAddKidAccount} className="space-y-3">
+                <div>
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                    Child's Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Chloe"
+                    value={kidName}
+                    onChange={(e) => setKidName(e.target.value)}
+                    style={{
+                      backgroundColor: 'var(--vw-input)',
+                      borderColor: 'var(--vw-border)',
+                      color: 'var(--vw-text)',
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border text-base sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-semibold uppercase tracking-wider mb-1">
+                    Child's Birthday *
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={kidBirthMonth}
+                      onChange={(e) => setKidBirthMonth(e.target.value)}
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                      }}
+                      className="px-2.5 py-2 rounded-xl border text-base sm:text-sm"
+                    >
+                      {MONTHS.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={kidBirthDay}
+                      onChange={(e) => setKidBirthDay(e.target.value)}
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                      }}
+                      className="px-2.5 py-2 rounded-xl border text-base sm:text-sm"
+                    >
+                      {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {kidError && <p className="text-xs text-rose-600">{kidError}</p>}
+
+                <button
+                  type="submit"
+                  disabled={kidSubmitting || !kidName.trim()}
+                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                  className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-semibold cursor-pointer"
+                >
+                  {kidSubmitting ? 'Adding Kid...' : '+ Add Kid Account Column'}
+                </button>
+              </form>
+
+              {kidProfiles.length > 0 && (
+                <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-3 space-y-2">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider">
+                    Kids on This Board ({kidProfiles.length})
+                  </p>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {kidProfiles.map((kid) => (
+                      <div
+                        key={kid.id}
+                        style={{
+                          backgroundColor: 'var(--vw-surface)',
+                          borderColor: 'var(--vw-border)',
+                        }}
+                        className="px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-semibold">{kid.name}</span>
+                          <span className="opacity-70 ml-2">· {kid.birthday}</span>
+                        </div>
+                        {isCurrentUserManager && (
+                          <button
+                            type="button"
+                            disabled={managerBusy}
+                            onClick={() => handleRemoveKidAccount(kid.id)}
+                            className="text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showManagersModal && currentBoard && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div
+            style={{
+              backgroundColor: 'var(--vw-card)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-card)',
+            }}
+            className="w-full max-w-md border shadow-xl overflow-hidden"
+          >
+            <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4" />
+                <h3 className="font-semibold text-base">Board Managers · {currentBoard.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowManagersModal(false)}
+                className="text-xs text-white/80 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3">
+              <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
+                Managers can add or remove kid accounts, edit kid wishlists, and promote or demote other board managers.
+              </p>
+
+              {managerError && <p className="text-xs text-rose-600">{managerError}</p>}
+
+              <div className="space-y-2 max-h-60 overflow-y-auto">
+                {boardMembers.map((member) => {
+                  const isMgr = managerIds.includes(member.id);
+                  return (
+                    <div
+                      key={member.id}
+                      style={{
+                        backgroundColor: 'var(--vw-surface)',
+                        borderColor: 'var(--vw-border)',
+                      }}
+                      className="px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-semibold">
+                          {member.name} {member.id === user.id ? '(You)' : ''}
+                        </span>
+                        <span className="opacity-70 ml-2">· {member.birthday}</span>
+                      </div>
+
+                      {isCurrentUserManager ? (
+                        <button
+                          type="button"
+                          disabled={managerBusy}
+                          onClick={() => handleToggleManager(member.id)}
+                          style={
+                            isMgr
+                              ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
+                              : {
+                                  backgroundColor: 'var(--vw-card)',
+                                  color: 'var(--vw-text)',
+                                  borderColor: 'var(--vw-border)',
+                                }
+                          }
+                          className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                        >
+                          {isMgr ? 'Manager' : 'Make Manager'}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-medium opacity-75">
+                          {isMgr ? 'Manager' : 'Member'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showThemeDrawer && (
+        <div className="fixed inset-0 bg-black/50 flex justify-end z-50">
+          <div
+            style={{
+              backgroundColor: 'var(--vw-card)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+            }}
+            className="w-full max-w-md h-full border-l shadow-2xl flex flex-col overflow-hidden"
+          >
+            <div
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+              className="px-5 py-4 flex items-center justify-between"
+            >
+              <div className="flex items-center gap-2">
+                <Palette className="w-4 h-4" />
+                <h3 className="font-semibold text-base">Customize Appearance</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={resetTheme}
+                  className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowThemeDrawer(false)}
+                  aria-label="Close appearance drawer"
+                  className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-6 overflow-y-auto flex-1">
+              <div>
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2">
+                  Theme Collections
+                </p>
+                <div className="flex flex-wrap gap-1.5 mb-3">
+                  {THEME_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setThemeCategory(cat.id)}
+                      style={
+                        themeCategory === cat.id
+                          ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
+                          : {
+                              backgroundColor: 'var(--vw-surface)',
+                              color: 'var(--vw-text)',
+                              borderColor: 'var(--vw-border)',
+                            }
+                      }
+                      className="px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer"
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {filteredPresets.map((preset) => {
+                    const selected = theme.presetId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => applyPreset(preset)}
+                        style={{
+                          backgroundColor: preset.bg,
+                          backgroundImage: preset.bgCss || 'none',
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
+                          borderColor: selected ? preset.accent : preset.border,
+                          color: preset.dark ? '#F8FAFC' : '#2C221E',
+                        }}
+                        className={`p-2.5 rounded-xl border-2 text-left flex items-center justify-between transition cursor-pointer overflow-hidden ${
+                          selected ? 'ring-2 ring-offset-1' : ''
+                        }`}
+                      >
+                        <span
+                          style={{ backgroundColor: preset.card }}
+                          className="text-xs font-semibold truncate px-2 py-0.5 rounded-md shadow-2xs"
+                        >
+                          {preset.name}
+                        </span>
+                        <span className="flex items-center -space-x-1 shrink-0 ml-1">
+                          <span style={{ backgroundColor: preset.primary }} className="w-3.5 h-3.5 rounded-full border border-white/60" />
+                          <span style={{ backgroundColor: preset.accent }} className="w-3.5 h-3.5 rounded-full border border-white/60" />
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                  Font Style
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {FONT_OPTIONS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setTheme((prev) => ({ ...prev, font: f.id }))}
+                      style={{
+                        fontFamily: f.family,
+                        backgroundColor: theme.font === f.id ? 'var(--vw-primary)' : 'var(--vw-surface)',
+                        color: theme.font === f.id ? '#FFFFFF' : 'var(--vw-text)',
+                        borderColor: 'var(--vw-border)',
+                      }}
+                      className="px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer"
+                    >
+                      {f.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                  Corner Roundness
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {RADIUS_OPTIONS.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setTheme((prev) => ({ ...prev, radius: r.id }))}
+                      style={{
+                        backgroundColor: theme.radius === r.id ? 'var(--vw-primary)' : 'var(--vw-surface)',
+                        color: theme.radius === r.id ? '#FFFFFF' : 'var(--vw-text)',
+                        borderColor: 'var(--vw-border)',
+                      }}
+                      className="px-3 py-2 rounded-xl border text-xs font-medium cursor-pointer"
+                    >
+                      {r.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5">
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2.5">
+                  Custom Color Picker
+                </p>
+                <div className="grid grid-cols-2 gap-2.5 text-xs">
+                  {[
+                    { key: 'primary', label: 'Header / Primary' },
+                    { key: 'accent', label: 'Buttons / Accent' },
+                    { key: 'bg', label: 'Page Background' },
+                    { key: 'card', label: 'Gift Card' },
+                  ].map((item) => (
+                    <label
+                      key={item.key}
+                      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                      className="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer"
+                    >
+                      <span>{item.label}</span>
+                      <input
+                        type="color"
+                        value={theme[item.key]}
+                        onChange={(e) =>
+                          setTheme((prev) => ({
+                            ...prev,
+                            presetId: 'custom',
+                            bgCss: item.key === 'bg' ? '' : prev.bgCss,
+                            [item.key]: e.target.value,
+                          }))
+                        }
+                        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider">
+                    Custom Wallpaper Photo
+                  </p>
+                  {theme.bgImage && (
+                    <button
+                      type="button"
+                      onClick={() => setTheme((prev) => ({ ...prev, bgImage: '' }))}
+                      className="text-xs text-rose-600 hover:underline cursor-pointer"
+                    >
+                      Remove Photo
+                    </button>
+                  )}
+                </div>
+
+                <label
+                  style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                  className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl border border-dashed text-xs font-medium cursor-pointer hover:opacity-90"
+                >
+                  <ImageIcon className="w-4 h-4" />
+                  <span>{theme.bgImage ? 'Change Wallpaper Photo' : 'Upload Wallpaper Photo'}</span>
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                </label>
+
+                {wallpaperError && (
+                  <p className="text-xs text-rose-600">{wallpaperError}</p>
+                )}
+
+                {theme.bgImage && (
+                  <div className="space-y-3 pt-1">
+                    <DraggableSlider
+                      label="Backdrop Dim"
+                      value={theme.bgDim}
+                      min={0}
+                      max={80}
+                      unit="%"
+                      onChange={(val) => setTheme((prev) => ({ ...prev, bgDim: val }))}
+                    />
+                    <DraggableSlider
+                      label="Backdrop Blur"
+                      value={theme.bgBlur}
+                      min={0}
+                      max={20}
+                      unit="px"
+                      onChange={(val) => setTheme((prev) => ({ ...prev, bgBlur: val }))}
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showBoardModal && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div
+            style={{
+              backgroundColor: 'var(--vw-card)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-card)',
+            }}
+            className="w-full max-w-md border shadow-xl overflow-hidden"
+          >
+            <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-5 py-4 flex items-center justify-between">
+              <h3 className="font-semibold text-base">Your Named Boards</h3>
+              <button
+                type="button"
+                onClick={() => setShowBoardModal(false)}
+                className="text-xs text-white/80 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2">
+                  Switch Active Board
+                </p>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {boards.map((b) => (
+                    <button
+                      type="button"
+                      key={b.id}
+                      onClick={() => {
+                        setActiveBoardId(b.id);
+                        localStorage.setItem('velvet_active_board_id', b.id);
+                        setShowBoardModal(false);
+                        requestAnimationFrame(() => scrollToColumn(0));
+                      }}
+                      style={
+                        b.id === currentBoard?.id
+                          ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderColor: 'var(--vw-primary)' }
+                          : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+                      }
+                      className="w-full text-left px-3.5 py-2.5 rounded-xl border text-xs flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="font-semibold">{b.name}</span>
+                      <span className="opacity-75">{b.code}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-4">
+                <div
+                  style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl mb-3 border"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalTab('create');
+                      setModalError('');
+                    }}
+                    style={modalTab === 'create' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                    className="py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                  >
+                    Create New Board
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setModalTab('join');
+                      setModalError('');
+                    }}
+                    style={modalTab === 'join' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
+                    className="py-1.5 text-xs font-medium rounded-lg cursor-pointer"
+                  >
+                    Join Existing Board
+                  </button>
+                </div>
+
+                <form onSubmit={handleCreateOrJoinBoard} className="space-y-2.5">
+                  {modalTab === 'create' && (
+                    <input
+                      type="text"
+                      placeholder="Board Name (e.g., Chloe's Birthday)"
+                      value={modalBoardName}
+                      onChange={(e) => setModalBoardName(e.target.value)}
+                      style={{
+                        backgroundColor: 'var(--vw-input)',
+                        borderColor: 'var(--vw-border)',
+                        color: 'var(--vw-text)',
+                      }}
+                      className="w-full px-3 py-2 text-base sm:text-xs rounded-xl border"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    placeholder={modalTab === 'create' ? 'Custom Invite Code (optional)' : 'Enter Board Invite Code...'}
+                    value={modalBoardCode}
+                    onChange={(e) => setModalBoardCode(e.target.value)}
+                    style={{
+                      backgroundColor: 'var(--vw-input)',
+                      borderColor: 'var(--vw-border)',
+                      color: 'var(--vw-text)',
+                    }}
+                    className="w-full px-3 py-2 text-base sm:text-xs rounded-xl border uppercase"
+                  />
+
+                  {modalError && <p className="text-xs text-rose-600">{modalError}</p>}
+
+                  <button
+                    type="submit"
+                    disabled={modalSubmitting}
+                    style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+                    className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-medium cursor-pointer"
+                  >
+                    {modalSubmitting
+                      ? 'Saving...'
+                      : modalTab === 'create'
+                      ? 'Create Named Board'
+                      : 'Join Board'}
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
