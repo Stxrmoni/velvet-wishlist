@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import { createPortal } from 'react-dom';
 import PocketBase from 'pocketbase';
 import {
   EyeOff,
@@ -32,7 +33,6 @@ import {
   ShieldCheck,
   Baby,
   MessageCircle,
-  ChevronDown,
   Send,
 } from 'lucide-react';
 
@@ -761,16 +761,43 @@ function formatChatTime(iso) {
     : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-const ColumnChat = memo(function ColumnChat({ aboutName, isKid, messages, currentUserId, memberNames, onSend, onDelete }) {
+function chatSeenKey(aboutId) {
+  return `velvet_chat_seen_${aboutId}`;
+}
+
+const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, messages, currentUserId, memberNames, onSend, onDelete }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  const [seenAt, setSeenAt] = useState(() => localStorage.getItem(chatSeenKey(aboutId)) || '');
   const listRef = useRef(null);
 
+  const unread = messages.filter((m) => m.author !== currentUserId && (!seenAt || m.created > seenAt)).length;
+  const last = messages[messages.length - 1];
+
+  // While open, keep scrolled to the newest message and mark everything seen.
   useEffect(() => {
-    if (open && listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [open, messages.length]);
+    if (!open) return;
+    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
+    if (last?.created) {
+      localStorage.setItem(chatSeenKey(aboutId), last.created);
+      setSeenAt(last.created);
+    }
+  }, [open, messages.length, last?.created, aboutId]);
+
+  // Stop the page behind the sheet from scrolling (iOS rubber-banding).
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   const send = async (e) => {
     e.preventDefault();
@@ -789,90 +816,155 @@ const ColumnChat = memo(function ColumnChat({ aboutName, isKid, messages, curren
   };
 
   return (
-    <div style={{ borderColor: 'var(--vw-border)' }} className="border-t mt-3 pt-3">
+    <>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center justify-between text-xs font-semibold cursor-pointer"
+        onClick={() => setOpen(true)}
+        style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+        className="shrink-0 w-full border-t px-3 py-3 flex items-center gap-2 text-left cursor-pointer active:opacity-80"
       >
-        <span className="flex items-center gap-1.5">
-          <MessageCircle className="w-3.5 h-3.5" />
-          Chat about {aboutName}'s gifts {messages.length > 0 && `(${messages.length})`}
+        <MessageCircle style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0" />
+        <span className="flex-1 min-w-0">
+          <span className="block text-xs font-semibold">Chat about {aboutName}'s gifts</span>
+          <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] truncate">
+            {last
+              ? `${last.author === currentUserId ? 'You' : memberNames[last.author] || 'Former member'}: ${last.text}`
+              : isKid
+              ? 'Plan gifts together'
+              : `Secret — ${aboutName} can't see this`}
+          </span>
         </span>
-        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+        {unread > 0 && (
+          <span className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">
+            {unread}
+          </span>
+        )}
+        <ChevronRight className="w-4 h-4 shrink-0 opacity-60" />
       </button>
 
-      {open && (
-        <div className="mt-2 space-y-2">
-          <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] flex items-center gap-1">
-            <EyeOff className="w-3 h-3" />
-            {isKid ? 'Everyone on the board can see this.' : `${aboutName} can't see this chat.`}
-          </p>
-          <div ref={listRef} className="max-h-64 overflow-y-auto space-y-1.5">
-            {messages.length === 0 && (
-              <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] italic">No messages yet.</p>
-            )}
-            {messages.map((m) => {
-              const mine = m.author === currentUserId;
-              return (
-                <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
-                  <div
-                    style={
-                      mine
-                        ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-inner)' }
-                        : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-inner)' }
-                    }
-                    className="max-w-[85%] px-2.5 py-1.5 text-xs group"
-                  >
-                    <div className="flex items-center gap-1.5 text-[10px] opacity-75">
-                      <span className="font-semibold">{mine ? 'You' : memberNames[m.author] || 'Former member'}</span>
-                      <span>{formatChatTime(m.created)}</span>
+      {open && createPortal(
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Chat about ${aboutName}'s gifts`}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: 'var(--vw-card)',
+              color: 'var(--vw-text)',
+              height: 'min(85dvh, 640px)',
+              paddingBottom: 'env(safe-area-inset-bottom)',
+            }}
+            className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden"
+          >
+            <div
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+              className="shrink-0 px-4 py-3 flex items-center gap-3"
+            >
+              <div className="flex-1 min-w-0">
+                <h3 className="font-semibold text-base truncate">Chat about {aboutName}</h3>
+                <p className="text-[11px] text-white/80 flex items-center gap-1">
+                  <EyeOff className="w-3 h-3" />
+                  {isKid ? 'Everyone on the board can see this' : `${aboutName} can't see this chat`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close chat"
+                className="w-9 h-9 -mr-1 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div
+              ref={listRef}
+              style={{ backgroundColor: 'var(--vw-surface)' }}
+              className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 space-y-2"
+            >
+              {messages.length === 0 && (
+                <p style={{ color: 'var(--vw-muted)' }} className="text-sm text-center mt-8 px-6">
+                  No messages yet. Talk about what to get {aboutName}, who's splitting what, or ideas you've spotted.
+                </p>
+              )}
+              {messages.map((m) => {
+                const mine = m.author === currentUserId;
+                return (
+                  <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                    <span style={{ color: 'var(--vw-muted)' }} className="text-[10px] px-1 mb-0.5">
+                      {mine ? 'You' : memberNames[m.author] || 'Former member'} · {formatChatTime(m.created)}
+                    </span>
+                    <div className="flex items-center gap-1 max-w-[85%]">
                       {mine && (
                         <button
                           type="button"
-                          onClick={() => onDelete(m.id).catch((err) => setError(getErrorMessage(err)))}
+                          onClick={() => {
+                            if (window.confirm('Delete this message?')) {
+                              onDelete(m.id).catch((err) => setError(getErrorMessage(err)));
+                            }
+                          }}
                           aria-label="Delete message"
-                          className="opacity-60 hover:opacity-100 cursor-pointer"
+                          className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center opacity-40 hover:opacity-100 cursor-pointer"
                         >
-                          <X className="w-3 h-3" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
+                      <p
+                        style={
+                          mine
+                            ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
+                            : { backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
+                        }
+                        className={`px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${mine ? 'rounded-br-md' : 'border rounded-bl-md'}`}
+                      >
+                        {m.text}
+                      </p>
                     </div>
-                    <p className="whitespace-pre-wrap break-words">{m.text}</p>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-          <form onSubmit={send} className="flex gap-1.5">
-            <input
-              type="text"
-              value={draft}
-              maxLength={1000}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={`Message about ${aboutName}...`}
-              style={{
-                backgroundColor: 'var(--vw-input)',
-                borderColor: 'var(--vw-border)',
-                color: 'var(--vw-text)',
-                borderRadius: 'var(--vw-r-btn)',
-              }}
-              className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={!draft.trim() || sending}
-              aria-label="Send message"
-              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
-              className="px-3 disabled:opacity-40 cursor-pointer"
+                );
+              })}
+            </div>
+
+            {error && <p className="shrink-0 px-4 pt-2 text-xs text-rose-600">{error}</p>}
+            <form
+              onSubmit={send}
+              style={{ borderColor: 'var(--vw-border)' }}
+              className="shrink-0 border-t p-2.5 flex items-center gap-2"
             >
-              <Send className="w-3.5 h-3.5" />
-            </button>
-          </form>
-          {error && <p className="text-[11px] text-rose-600">{error}</p>}
-        </div>
+              <input
+                type="text"
+                value={draft}
+                maxLength={1000}
+                enterKeyHint="send"
+                autoComplete="off"
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Message"
+                style={{
+                  backgroundColor: 'var(--vw-input)',
+                  borderColor: 'var(--vw-border)',
+                  color: 'var(--vw-text)',
+                }}
+                className="flex-1 min-w-0 h-10 px-4 rounded-full border text-base focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!draft.trim() || sending}
+                aria-label="Send message"
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
+              >
+                {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+              </button>
+            </form>
+          </div>
+        </div>,
+        document.getElementById('vw-portal') || document.body
       )}
-    </div>
+    </>
   );
 });
 
@@ -1123,7 +1215,7 @@ const GiftColumn = memo(function GiftColumn({
         borderColor: bdayInfo?.isToday ? '#F59E0B' : 'var(--vw-border)',
         borderRadius: 'var(--vw-r-card)',
       }}
-      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border shadow-sm flex flex-col max-h-[calc(100vh-155px)] overflow-hidden backdrop-blur-xs ${
+      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border shadow-sm flex flex-col max-h-[calc(100dvh-155px)] overflow-hidden backdrop-blur-xs ${
         bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
       }`}
     >
@@ -1947,6 +2039,7 @@ const GiftColumn = memo(function GiftColumn({
 
       {!isOwnList && (
         <ColumnChat
+          aboutId={member.id}
           aboutName={member.name}
           isKid={isKid}
           messages={messages || []}
@@ -3096,6 +3189,7 @@ export default function App() {
 
   return (
     <div style={themeVars} className="min-h-screen flex flex-col relative">
+      <div id="vw-portal" />
       {theme.bgImage && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
           <img
