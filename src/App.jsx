@@ -3221,16 +3221,18 @@ export default function App() {
     };
   }, [theme, portrait]);
 
-  // Paint the page itself in the theme too, so pull-to-bounce on iPhone, the status bar
-  // and scrollbars never flash white.
+  // The strip behind the iPhone status bar takes its colour from the page background and the
+  // theme-color tag. Use the HEADER colour for both, so the top of the screen is one solid
+  // colour with the header and iOS has no light-to-dark edge to fade. (The app paints its own
+  // page background on top of this, so only the very edge ever shows it.)
   useEffect(() => {
     const root = document.documentElement;
-    root.style.backgroundColor = theme.bg;
+    root.style.backgroundColor = theme.primary;
     root.style.colorScheme = theme.dark ? 'dark' : 'light';
-    document.body.style.backgroundColor = theme.bg;
+    document.body.style.backgroundColor = theme.primary;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', theme.bg);
-  }, [theme.bg, theme.dark]);
+    if (meta) meta.setAttribute('content', theme.primary);
+  }, [theme.primary, theme.dark]);
 
   const applyPreset = useCallback((preset) => {
     setTheme((prev) => ({

@@ -5,12 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Velvet Wishlist</title>
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Wishlist" />
     <meta name="theme-color" content="#243E32" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Paint the top of the screen in the saved header colour before the app loads,
+      // so the iPhone status bar never shows a different colour on launch.
+      try {
+        var t = JSON.parse(localStorage.getItem('velvet_theme_v1') || '{}');
+        if (t.primary && /^#[0-9a-f]{6}$/i.test(t.primary)) {
+          document.documentElement.style.backgroundColor = t.primary;
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', t.primary);
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
