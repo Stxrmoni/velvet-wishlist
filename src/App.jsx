@@ -45,6 +45,7 @@ import {
   Star,
   MessageCircle,
   Send,
+  ShoppingBag,
 } from 'lucide-react';
 
 const PB_URL =
@@ -957,6 +958,192 @@ function AddFromSiteSheet({ onClose }) {
         <p style={{ color: 'var(--vw-muted)' }} className="px-5 pb-5 pt-1 text-xs leading-relaxed">
           You only set this up once. It only sends the page's name, price and picture to this app's address.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// Everything I've said I'll get, across all lists on the board, with what's still to buy.
+function ShoppingListSheet({ items, columns, me, onClose, onOpenList, onBought, onPaid, onGiven, onUndo }) {
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+
+  const rows = useMemo(() => {
+    const out = [];
+    for (const it of items) {
+      if (it.givenYear || !Array.isArray(it.claims)) continue;
+      const mine = it.claims.find((c) => c.userId === me);
+      if (!mine) continue;
+      const m = getMoney(it, me);
+      const colIdx = columns.findIndex((c) => c.id === (it.recipientProfile || it.recipient));
+      const bought = Boolean(mine.bought) || m.iAmBuyer;
+      out.push({
+        it,
+        m,
+        mine,
+        bought,
+        colIdx,
+        who: columns[colIdx]?.name || 'Someone',
+        share: mine.denom > 1 ? (mine.denom === 2 ? 'half share' : `1/${mine.denom} share`) : '',
+        amount: m.myAmount,
+      });
+    }
+    out.sort((a, b) => a.colIdx - b.colIdx || String(a.it.title).localeCompare(String(b.it.title)));
+    return out;
+  }, [items, columns, me]);
+
+  const toBuy = rows.filter((r) => !r.bought);
+  const done = rows.filter((r) => r.bought);
+  const total = toBuy.reduce((sum, r) => sum + (r.amount || 0), 0);
+  const noPrice = toBuy.filter((r) => r.amount === null).length;
+
+  const run = async (id, fn, it) => {
+    setBusyId(id);
+    setError('');
+    try {
+      await fn(it);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const btn = 'px-3 min-h-9 text-xs font-medium cursor-pointer disabled:opacity-50';
+  const renderRow = (r) => {
+    const { it, m } = r;
+    const otherBought = Boolean(m.buyerId) && !m.iAmBuyer;
+    return (
+      <li key={it.id} style={{ borderColor: 'var(--vw-border)' }} className="py-3 border-b last:border-b-0">
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => r.colIdx >= 0 && onOpenList(r.colIdx)}
+            className="text-left min-w-0 cursor-pointer"
+          >
+            <span className="block text-sm font-medium leading-snug">{it.title}</span>
+            <span style={{ color: 'var(--vw-muted)' }} className="block text-xs mt-0.5">
+              for {r.who}
+              {r.share ? ` · ${r.share}` : ''}
+              {r.amount !== null ? ` · ${formatMoney(r.amount)}` : ''}
+            </span>
+          </button>
+          {it.link && /^https?:\/\//i.test(it.link) && (
+            <a
+              href={it.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open ${it.title}`}
+              style={{ color: 'var(--vw-muted)' }}
+              className="shrink-0 p-1.5 -m-1.5"
+            >
+              <ExternalLink className="w-4 h-4" />
+            </a>
+          )}
+        </div>
+        {otherBought && (
+          <p style={{ color: 'var(--vw-muted)' }} className="text-xs mt-1">
+            {m.buyerName} bought it{!r.bought && r.amount !== null ? `. You owe ${formatMoney(r.amount)}` : ''}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-2 mt-2">
+          {!r.bought && !otherBought && (
+            <button
+              type="button"
+              disabled={busyId === it.id}
+              onClick={() => run(it.id, onBought, it)}
+              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
+              className={btn}
+            >
+              I bought it
+            </button>
+          )}
+          {!r.bought && otherBought && (
+            <button
+              type="button"
+              disabled={busyId === it.id}
+              onClick={() => run(it.id, onPaid, it)}
+              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
+              className={btn}
+            >
+              I paid {m.buyerName}
+            </button>
+          )}
+          {r.bought && (
+            <>
+              <button
+                type="button"
+                disabled={busyId === it.id}
+                onClick={() => run(it.id, onGiven, it)}
+                style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
+                className={btn}
+              >
+                Mark as given
+              </button>
+              <button
+                type="button"
+                disabled={busyId === it.id}
+                onClick={() => run(it.id, onUndo, it)}
+                style={{ color: 'var(--vw-muted)' }}
+                className="px-2 min-h-9 text-xs underline cursor-pointer disabled:opacity-50"
+              >
+                Undo
+              </button>
+            </>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Shopping list"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          backgroundColor: 'var(--vw-card)',
+          borderColor: 'var(--vw-border)',
+          color: 'var(--vw-text)',
+          borderRadius: 'var(--vw-r-card)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+        className="w-full sm:max-w-md max-h-[85dvh] flex flex-col border shadow-xl rounded-b-none sm:rounded-b-[var(--vw-r-card)] overflow-hidden"
+      >
+        <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3 shrink-0">
+          <div>
+            <h3 className="font-semibold text-lg">Shopping list</h3>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm mt-0.5">
+              {rows.length === 0
+                ? 'What you\'ve said you\'ll get'
+                : toBuy.length === 0
+                ? 'All bought. Nice.'
+                : `${toBuy.length} to buy${total > 0 ? ` · about ${formatMoney(total)}` : ''}${noPrice > 0 && total > 0 ? ` + ${noPrice} with no price` : ''}`}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="text-sm min-h-9 px-1 cursor-pointer shrink-0">
+            Close
+          </button>
+        </div>
+        <div className="px-5 pb-5 overflow-y-auto overscroll-contain min-h-0">
+          {error && <p className="text-xs text-rose-600 mb-2">{error}</p>}
+          {rows.length === 0 && (
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm leading-relaxed py-6">
+              Nothing here yet. When you tap "I'll get this" on someone's gift, it shows up here so you can see it all in one place.
+            </p>
+          )}
+          {toBuy.length > 0 && <ul>{toBuy.map(renderRow)}</ul>}
+          {done.length > 0 && (
+            <>
+              <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-medium mt-5 mb-1">
+                Bought, not given yet
+              </p>
+              <ul>{done.map(renderRow)}</ul>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -3110,6 +3297,7 @@ export default function App() {
 
   const [showManagersModal, setShowManagersModal] = useState(false);
   const [showSanta, setShowSanta] = useState(false);
+  const [showShopping, setShowShopping] = useState(false);
   const [showBoardMenu, setShowBoardMenu] = useState(false);
   const [managerError, setManagerError] = useState('');
   const [managerBusy, setManagerBusy] = useState(false);
@@ -3517,6 +3705,17 @@ export default function App() {
       // ignore a malformed address
     }
   }
+  // Gifts I've said I'll get that I haven't bought yet.
+  const shoppingCount = useMemo(
+    () =>
+      items.filter((it) => {
+        if (it.givenYear || !Array.isArray(it.claims)) return false;
+        const mine = it.claims.find((c) => c.userId === user?.id);
+        return Boolean(mine) && !mine.bought && getMoney(it, user?.id).buyerId !== user?.id;
+      }).length,
+    [items, user?.id]
+  );
+
   const activity = useMemo(() => {
     const rows = [];
     const colIdx = (it) => boardColumns.findIndex((c) => c.id === (it.recipientProfile || it.recipient));
@@ -4587,6 +4786,7 @@ export default function App() {
                     </p>
                     {[
                       currentBoard && { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
+                      currentBoard && { icon: ShoppingBag, label: shoppingCount > 0 ? `Shopping list (${shoppingCount})` : 'Shopping list', run: () => setShowShopping(true) },
                       currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
                       currentBoard && { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
                       currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
@@ -4956,6 +5156,23 @@ export default function App() {
       )}
 
       {showAddFromSite && <AddFromSiteSheet onClose={() => setShowAddFromSite(false)} />}
+
+      {showShopping && currentBoard && (
+        <ShoppingListSheet
+          items={items}
+          columns={boardColumns}
+          me={user.id}
+          onClose={() => setShowShopping(false)}
+          onOpenList={(idx) => {
+            setShowShopping(false);
+            scrollToColumn(idx);
+          }}
+          onBought={handleMarkBought}
+          onPaid={handlePayBuyer}
+          onGiven={handleMarkGiven}
+          onUndo={handleUndoBought}
+        />
+      )}
 
       {showSanta && currentBoard && (
         <SantaSheet
