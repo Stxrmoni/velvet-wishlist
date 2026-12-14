@@ -181,6 +181,10 @@ def check_item(item, token):
                     patch["originalPrice"] = new_original
 
     patch["priceCheckedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # Only save what actually changed: every save is pushed live to everyone's phones.
+    patch = {k: v for k, v in patch.items() if item.get(k) != v}
+    if not patch:
+        return
     try:
         http_json("PATCH", f"/api/collections/items/records/{item_id}", patch, token=token)
     except Exception as err:

@@ -420,7 +420,65 @@ function getBirthdayCountdown(birthdayStr) {
   };
 }
 
-function DraggableSlider({ label, value, min, max, unit = '', onChange }) {
+// Calls fn at most once every `ms` while a value is being dragged, always ending on the last value.
+// Theme changes repaint the whole app, so a slider or colour wheel firing 60 times a second
+// can lock up a phone.
+function useThrottled(fn, ms) {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  const state = useRef({ last: 0, timer: null, args: null });
+  useEffect(() => () => clearTimeout(state.current.timer), []);
+  return useCallback(
+    (...args) => {
+      const st = state.current;
+      st.args = args;
+      const run = () => {
+        st.last = Date.now();
+        st.timer = null;
+        fnRef.current(...st.args);
+      };
+      const wait = ms - (Date.now() - st.last);
+      if (wait <= 0) run();
+      else if (!st.timer) st.timer = setTimeout(run, wait);
+    },
+    [ms]
+  );
+}
+
+function ColorField({ label, value, onChange }) {
+  const [local, setLocal] = useState(value);
+  useEffect(() => setLocal(value), [value]);
+  const push = useThrottled(onChange, 150);
+  return (
+    <label
+      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+      className="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer"
+    >
+      <span>{label}</span>
+      <input
+        type="color"
+        value={local}
+        onChange={(e) => {
+          setLocal(e.target.value);
+          push(e.target.value);
+        }}
+        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
+      />
+    </label>
+  );
+}
+
+function DraggableSlider({ label, value: outerValue, min, max, unit = '', onChange: commit }) {
+  const [value, setValue] = useState(outerValue);
+  useEffect(() => setValue(outerValue), [outerValue]);
+  const push = useThrottled(commit, 150);
+  const onChange = useCallback(
+    (v) => {
+      setValue(v);
+      push(v);
+    },
+    [push]
+  );
   const trackRef = useRef(null);
   const [dragging, setDragging] = useState(false);
 
@@ -1855,7 +1913,7 @@ const GiftColumn = memo(function GiftColumn({
         borderColor: bdayInfo?.isToday ? '#F59E0B' : 'var(--vw-border)',
         borderRadius: 'var(--vw-r-card)',
       }}
-      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border flex flex-col max-h-[calc(100dvh-125px)] overflow-hidden ${
+      className={`snap-center shrink-0 w-[88vw] sm:w-[375px] border flex flex-col max-h-full overflow-hidden ${
         bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
       }`}
     >
@@ -2903,6 +2961,19 @@ export default function App() {
   const [themeCategory, setThemeCategory] = useState('classic');
   const [themeTone, setThemeTone] = useState('all');
   const [showThemeDrawer, setShowThemeDrawer] = useState(false);
+  useEffect(() => {
+    if (!showThemeDrawer) return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e) => {
+      if (e.key === 'Escape') setShowThemeDrawer(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showThemeDrawer]);
   const [wallpaperError, setWallpaperError] = useState('');
   const todayKey = new Date().toDateString();
   const [dismissedNotice, setDismissedNoticeState] = useState(
@@ -2915,11 +2986,14 @@ export default function App() {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   useEffect(() => {
-    try {
-      localStorage.setItem('velvet_theme_v1', JSON.stringify(theme));
-    } catch {
-      // Ignore quota errors if storage is full
-    }
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem('velvet_theme_v1', JSON.stringify(theme));
+      } catch {
+        // Ignore quota errors if storage is full
+      }
+    }, 400);
+    return () => clearTimeout(t);
   }, [theme]);
 
   const [portrait, setPortrait] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches);
@@ -3111,6 +3185,7 @@ export default function App() {
     if (!currentBoard?.id || !user?.id) return;
 
     let unsubscribeFn = null;
+    let cancelled = false;
     pb.collection('boards')
       .subscribe(currentBoard.id, async (e) => {
         if (e.action === 'update' || e.action === 'create') {
@@ -3125,11 +3200,13 @@ export default function App() {
         }
       })
       .then((unsub) => {
-        unsubscribeFn = unsub;
+        if (cancelled) unsub();
+        else unsubscribeFn = unsub;
       })
       .catch(() => {});
 
     return () => {
+      cancelled = true;
       if (typeof unsubscribeFn === 'function') unsubscribeFn();
     };
   }, [currentBoard?.id, user?.id]);
@@ -3225,7 +3302,8 @@ export default function App() {
         }
       })
       .then((unsub) => {
-        unsubscribeFn = unsub;
+        if (cancelled) unsub();
+        else unsubscribeFn = unsub;
       })
       .catch(() => {});
 
@@ -3258,7 +3336,8 @@ export default function App() {
         }
       })
       .then((unsub) => {
-        unsubscribeFn = unsub;
+        if (cancelled) unsub();
+        else unsubscribeFn = unsub;
       })
       .catch(() => {});
     return () => {
@@ -3266,6 +3345,41 @@ export default function App() {
       if (typeof unsubscribeFn === 'function') unsubscribeFn();
     };
   }, [currentBoard?.id, user?.id]);
+
+  // iPhone pauses a home-screen app in the background and its live connection drops, so
+  // anything added meanwhile would be missing. Re-read everything when it comes back.
+  const [resyncTick, setResyncTick] = useState(0);
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisible = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 15000) setResyncTick((t) => t + 1);
+    };
+    const onOnline = () => setResyncTick((t) => t + 1);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
+  useEffect(() => {
+    if (!resyncTick || !currentBoard?.id || !user?.id) return undefined;
+    let cancelled = false;
+    pb.collection('items')
+      .getFullList({ filter: pb.filter('board = {:b}', { b: currentBoard.id }), sort: 'created', requestKey: null })
+      .then((list) => !cancelled && setItems(list))
+      .catch(() => {});
+    pb.collection('messages')
+      .getFullList({ filter: pb.filter('board = {:b}', { b: currentBoard.id }), sort: 'created', requestKey: null })
+      .then((list) => !cancelled && setMessages(list))
+      .catch(() => {});
+    loadUserBoards(user.id);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resyncTick]);
 
   const messagesByAbout = useMemo(() => {
     const map = {};
@@ -4338,7 +4452,7 @@ export default function App() {
   );
 
   return (
-    <div style={themeVars} className={`min-h-screen flex flex-col relative ${theme.easyMode ? 'vw-easy' : ''}`}>
+    <div style={themeVars} className={`h-[100dvh] flex flex-col relative overflow-hidden ${theme.easyMode ? 'vw-easy' : ''}`}>
       <div id="vw-portal" />
       {theme.bgImage && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
@@ -4640,7 +4754,7 @@ export default function App() {
         <main
           ref={boardRef}
           onScroll={handleBoardScroll}
-          className="flex-1 flex gap-4 overflow-x-auto snap-x snap-mandatory px-4 py-5 items-start max-w-7xl w-full mx-auto relative z-10"
+          className="flex-1 min-h-0 flex gap-4 overflow-x-auto snap-x snap-mandatory px-4 py-5 items-start max-w-7xl w-full mx-auto relative z-10"
         >
           {boardColumns.map((member) => (
             <GiftColumn
@@ -4974,18 +5088,29 @@ export default function App() {
       )}
 
       {showThemeDrawer && (
-        <div className="fixed inset-0 bg-black/50 flex justify-end z-50">
+        <div
+          className="fixed inset-0 bg-black/50 flex justify-end z-50"
+          onClick={() => setShowThemeDrawer(false)}
+        >
           <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Appearance"
             style={{
               backgroundColor: 'var(--vw-card)',
               borderColor: 'var(--vw-border)',
               color: 'var(--vw-text)',
             }}
-            className="w-full max-w-md h-full border-l shadow-2xl flex flex-col overflow-hidden"
+            className="w-full max-w-md h-[100dvh] border-l shadow-2xl flex flex-col overflow-hidden"
           >
             <div
-              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-              className="px-5 py-4 flex items-center justify-between"
+              style={{
+                backgroundColor: 'var(--vw-primary)',
+                color: '#FFFFFF',
+                paddingTop: 'max(0.75rem, env(safe-area-inset-top))',
+              }}
+              className="px-4 pb-3 flex items-center justify-between shrink-0"
             >
               <div className="flex items-center gap-2">
                 <Palette className="w-4 h-4" />
@@ -5004,14 +5129,14 @@ export default function App() {
                   type="button"
                   onClick={() => setShowThemeDrawer(false)}
                   aria-label="Close appearance drawer"
-                  className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+                  className="min-h-11 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-sm font-semibold cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  Done
                 </button>
               </div>
             </div>
 
-            <div className="p-5 space-y-6 overflow-y-auto flex-1">
+            <div className="p-5 space-y-6 overflow-y-auto overscroll-contain flex-1 min-h-0">
               <button
                 type="button"
                 role="switch"
@@ -5175,27 +5300,20 @@ export default function App() {
                     { key: 'bg', label: 'Page Background' },
                     { key: 'card', label: 'Gift Card' },
                   ].map((item) => (
-                    <label
+                    <ColorField
                       key={item.key}
-                      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
-                      className="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer"
-                    >
-                      <span>{item.label}</span>
-                      <input
-                        type="color"
-                        value={theme[item.key]}
-                        onChange={(e) =>
-                          setTheme((prev) => ({
-                            ...prev,
-                            presetId: 'custom',
-                            bgCss: item.key === 'bg' ? '' : prev.bgCss,
-                            scene: item.key === 'bg' ? '' : prev.scene,
-                            [item.key]: e.target.value,
-                          }))
-                        }
-                        className="w-6 h-6 rounded cursor-pointer bg-transparent border-0"
-                      />
-                    </label>
+                      label={item.label}
+                      value={theme[item.key]}
+                      onChange={(v) =>
+                        setTheme((prev) => ({
+                          ...prev,
+                          presetId: 'custom',
+                          bgCss: item.key === 'bg' ? '' : prev.bgCss,
+                          scene: item.key === 'bg' ? '' : prev.scene,
+                          [item.key]: v,
+                        }))
+                      }
+                    />
                   ))}
                 </div>
               </div>
@@ -5250,6 +5368,16 @@ export default function App() {
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setShowThemeDrawer(false)}
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+                className="w-full min-h-12 text-sm font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+              <div style={{ height: 'env(safe-area-inset-bottom)' }} />
             </div>
           </div>
         </div>
