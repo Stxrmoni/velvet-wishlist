@@ -24,6 +24,7 @@ MIN_REASONABLE_PRICE = float(os.environ.get("MIN_REASONABLE_PRICE", "0.50"))
 MAX_PRICE_MULTIPLIER = float(os.environ.get("MAX_PRICE_MULTIPLIER", "3.0"))
 MIN_PRICE_MULTIPLIER = float(os.environ.get("MIN_PRICE_MULTIPLIER", "0.25"))
 BLOCK_BACKOFF_SECONDS = int(os.environ.get("BLOCK_BACKOFF_SECONDS", str(24 * 3600)))
+NEW_ITEM_POLL_SECONDS = int(os.environ.get("NEW_ITEM_POLL_SECONDS", "30"))
 PAUSE_BETWEEN_PAGES = (3.0, 8.0)  # seconds, so we're never a burst of requests
 
 USER_AGENT = os.environ.get(
@@ -62,10 +63,11 @@ def authenticate_pocketbase():
     return None
 
 
-def fetch_all_items(token):
+def fetch_all_items(token, flt=""):
     items, page = [], 1
+    q = "&filter=" + urllib.parse.quote(flt) if flt else ""
     while True:
-        res = http_json("GET", f"/api/collections/items/records?page={page}&perPage=200", token=token)
+        res = http_json("GET", f"/api/collections/items/records?page={page}&perPage=200{q}", token=token)
         batch = res.get("items", [])
         items.extend(batch)
         if page >= res.get("totalPages", 1) or not batch:
@@ -196,6 +198,20 @@ def process_cycle(token):
         time.sleep(random.uniform(*PAUSE_BETWEEN_PAGES))
 
 
+_tried_new = set()  # new gifts already attempted by this process (a failed one waits for the next full cycle)
+
+
+def process_new(token):
+    """Look at gifts added since the last check: they have a link but no priceCheckedAt yet."""
+    fresh = fetch_all_items(token, 'link ~ "http" && priceCheckedAt = ""')
+    fresh = [i for i in fresh if i["id"] not in _tried_new]
+    for item in fresh:
+        _tried_new.add(item["id"])
+        log(f"New gift '{item.get('title', 'Item')}': checking now")
+        check_item(item, token)
+        time.sleep(random.uniform(1.0, 3.0))
+
+
 def cli_check(target):
     if os.path.isfile(target):
         body, url = open(target, encoding="utf-8", errors="ignore").read(), "https://saved.example/"
@@ -210,12 +226,19 @@ def main():
         cli_check(sys.argv[2])
         return
     log("Bot started.")
+    next_full = 0.0
     while True:
         try:
-            process_cycle(authenticate_pocketbase())
+            token = authenticate_pocketbase()
+            if time.time() >= next_full:
+                process_cycle(token)
+                _tried_new.clear()
+                next_full = time.time() + POLL_INTERVAL_SECONDS
+            else:
+                process_new(token)
         except Exception as err:
             log(f"Cycle error: {err}")
-        time.sleep(POLL_INTERVAL_SECONDS)
+        time.sleep(NEW_ITEM_POLL_SECONDS)
 
 
 if __name__ == "__main__":
