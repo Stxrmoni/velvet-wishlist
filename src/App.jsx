@@ -79,9 +79,9 @@ const THEME_CATEGORIES = [
   { id: 'classic', label: 'Classic' },
   { id: 'gradients', label: 'Gradients' },
   { id: 'luxurious', label: 'Luxurious' },
-  { id: 'artistic', label: 'Watercolor & Drawn' },
-  { id: 'worlds', label: 'Themed Worlds' },
   { id: 'seasonal', label: 'Seasonal' },
+  { id: 'artistic', label: 'Painted & Drawn' },
+  { id: 'worlds', label: 'Themed Worlds' },
 ];
 
 const THEME_PRESETS = [
@@ -90,23 +90,13 @@ const THEME_PRESETS = [
   { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#E0578A', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
   { id: 'crisp-light', category: 'classic', name: 'Crisp Light', primary: '#1E293B', accent: '#3B82F6', bg: '#F8FAFC', surface: '#F1F5F9', card: '#FFFFFF', border: '#E2E8F0', dark: false },
   { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#4D7043', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
-  { id: 'nordic-slate', category: 'classic', name: 'Nordic Slate', primary: '#263849', accent: '#456685', bg: '#EEF2F5', surface: '#E1E8EE', card: '#F9FBFD', border: '#C7D3DF', dark: false },
   { id: 'high-contrast', category: 'classic', name: 'High Contrast', primary: '#0B1F4D', accent: '#1D4ED8', bg: '#FFFFFF', surface: '#F1F5F9', card: '#FFFFFF', border: '#64748B', dark: false },
   { id: 'midnight-dark', category: 'classic', name: 'Midnight Dark', primary: '#1E293B', accent: '#4ADE80', bg: '#0F172A', surface: '#1E293B', card: '#162032', border: '#334155', dark: true },
-
-  {
-    id: 'sunset-gradient',
-    category: 'gradients',
-    name: 'Sunset Coral',
-    primary: '#9A3412',
-    accent: '#EA580C',
-    bg: '#FFF7ED',
-    bgCss: 'linear-gradient(135deg, #FFEDD5 0%, #FED7AA 45%, #FECDD3 100%)',
-    surface: 'rgba(255, 247, 237, 0.88)',
-    card: 'rgba(255, 255, 255, 0.94)',
-    border: '#FDBA74',
-    dark: false,
-  },
+  { id: 'lavender-linen', category: 'classic', name: 'Lavender Linen', primary: '#4C3A7A', accent: '#7B5FC4', bg: '#F7F4FC', surface: '#EEE8F8', card: '#FDFBFF', border: '#D8CCEC', dark: false },
+  { id: 'ocean-mist', category: 'classic', name: 'Ocean Mist', primary: '#0E4A5C', accent: '#0E7C93', bg: '#EFF7FA', surface: '#E0EFF4', card: '#FBFEFF', border: '#BFDCE5', dark: false },
+  { id: 'peach-fuzz', category: 'classic', name: 'Peach Fuzz', primary: '#8A3B22', accent: '#D9683F', bg: '#FFF6F0', surface: '#FDE9DD', card: '#FFFDFB', border: '#F2CDB9', dark: false },
+  { id: 'graphite-amber', category: 'classic', name: 'Graphite & Amber', primary: '#1F2024', accent: '#F2A93B', bg: '#131417', surface: '#1D1E22', card: '#232428', border: '#3A3C43', dark: true },
+  { id: 'plum-night', category: 'classic', name: 'Plum Night', primary: '#2E1A47', accent: '#E879B9', bg: '#170D26', bgCss: 'linear-gradient(160deg, #140A22 0%, #2A1745 100%)', surface: '#241438', card: '#2B1A44', border: '#52307A', dark: true },
   {
     id: 'aurora-gradient',
     category: 'gradients',
@@ -134,18 +124,22 @@ const THEME_PRESETS = [
     dark: false,
   },
   {
-    id: 'ocean-tide-grad',
+    id: 'sunset-gradient',
     category: 'gradients',
-    name: 'Deep Ocean Tide',
-    primary: '#0F172A',
-    accent: '#38BDF8',
-    bg: '#0C192C',
-    bgCss: 'linear-gradient(145deg, #090D16 0%, #0C4A6E 55%, #164E63 100%)',
-    surface: 'rgba(15, 23, 42, 0.86)',
-    card: 'rgba(23, 37, 64, 0.92)',
-    border: '#0284C7',
-    dark: true,
+    name: 'Sunset Coral',
+    primary: '#9A3412',
+    accent: '#EA580C',
+    bg: '#FFF7ED',
+    bgCss: 'linear-gradient(135deg, #FFEDD5 0%, #FED7AA 45%, #FECDD3 100%)',
+    surface: 'rgba(255, 247, 237, 0.88)',
+    card: 'rgba(255, 255, 255, 0.94)',
+    border: '#FDBA74',
+    dark: false,
   },
+  { id: 'golden-hour', category: 'gradients', name: 'Golden Hour', primary: '#92400E', accent: '#D97706', bg: '#FFFBEB', bgCss: 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 40%, #FBCFE8 100%)', surface: 'rgba(255, 251, 235, 0.88)', card: 'rgba(255, 255, 255, 0.94)', border: '#FCD34D', dark: false },
+  { id: 'lagoon-breeze', category: 'gradients', name: 'Lagoon Breeze', primary: '#0F5560', accent: '#0891B2', bg: '#ECFEFF', bgCss: 'linear-gradient(135deg, #CFFAFE 0%, #DBEAFE 55%, #E0F2FE 100%)', surface: 'rgba(236, 254, 255, 0.88)', card: 'rgba(255, 255, 255, 0.94)', border: '#A5E4EE', dark: false },
+  { id: 'mint-frost', category: 'gradients', name: 'Mint Frost', primary: '#115E4A', accent: '#0F9F7A', bg: '#F0FDF8', bgCss: 'linear-gradient(135deg, #D1FAE5 0%, #ECFCCB 50%, #F0FDFA 100%)', surface: 'rgba(240, 253, 248, 0.88)', card: 'rgba(255, 255, 255, 0.94)', border: '#A7E8D0', dark: false },
+  { id: 'berry-smoothie', category: 'gradients', name: 'Berry Smoothie', primary: '#4A1230', accent: '#F472B6', bg: '#1E0A18', bgCss: 'linear-gradient(145deg, #1A0814 0%, #4A1230 55%, #3B1352 100%)', surface: 'rgba(48, 16, 38, 0.86)', card: 'rgba(62, 22, 50, 0.92)', border: '#7E2A5E', dark: true },
 
   {
     id: 'espresso-gold',
@@ -158,19 +152,6 @@ const THEME_PRESETS = [
     surface: '#241B16',
     card: '#2B201A',
     border: '#5C4433',
-    dark: true,
-  },
-  {
-    id: 'royal-emerald-gold',
-    category: 'luxurious',
-    name: 'Royal Emerald & Brass',
-    primary: '#0B291E',
-    accent: '#C9A24D',
-    bg: '#071C14',
-    bgCss: 'linear-gradient(145deg, #061811 0%, #103829 100%)',
-    surface: '#0E2E22',
-    card: '#143D2E',
-    border: '#3E6B58',
     dark: true,
   },
   {
@@ -199,6 +180,8 @@ const THEME_PRESETS = [
     border: '#593246',
     dark: true,
   },
+  { id: 'sapphire-silver', category: 'luxurious', name: 'Sapphire & Silver', primary: '#10234F', accent: '#B8C4D9', bg: '#0A1530', bgCss: 'linear-gradient(145deg, #08112B 0%, #14295F 100%)', surface: '#122350', card: '#172B5E', border: '#3C528F', dark: true },
+  { id: 'ivory-bordeaux', category: 'luxurious', name: 'Ivory & Bordeaux', primary: '#5B1A2B', accent: '#9C3350', bg: '#FBF7F2', bgCss: 'linear-gradient(135deg, #FFFCF8 0%, #F6EBE3 100%)', surface: '#F4EAE2', card: '#FFFDFB', border: '#E3CFC6', dark: false },
 
   {
     id: 'pastel-watercolor',
@@ -337,7 +320,34 @@ const THEME_PRESETS = [
     border: '#F5C2D7',
     dark: false,
   },
+  { id: 'seasonal-autumn', category: 'seasonal', name: 'Autumn Harvest', primary: '#7C2D12', accent: '#C2410C', bg: '#FFF7ED', bgCss: 'linear-gradient(135deg, #FFEDD5 0%, #FDBA74 55%, #F5A67A 100%)', surface: 'rgba(255, 247, 237, 0.88)', card: 'rgba(255, 255, 255, 0.94)', border: '#F5C79B', dark: false },
+  { id: 'seasonal-spring', category: 'seasonal', name: 'Spring Blossom', primary: '#9D2F5B', accent: '#C73A6E', bg: '#FFF5F8', bgCss: 'linear-gradient(135deg, #FFE4EE 0%, #FCEFF4 45%, #E5F6E0 100%)', surface: 'rgba(255, 245, 248, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#F7C9D9', dark: false },
+  { id: 'seasonal-winter', category: 'seasonal', name: 'Winter Frost', primary: '#1E3A5F', accent: '#2870B0', bg: '#F1F7FC', bgCss: 'linear-gradient(160deg, #E8F2FB 0%, #F8FBFE 50%, #DCEBF7 100%)', surface: 'rgba(241, 247, 252, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#BCD6EC', dark: false },
+  { id: 'seasonal-summer', category: 'seasonal', name: 'Summer Citrus', primary: '#7A4A00', accent: '#D97706', bg: '#FFFDF0', bgCss: 'linear-gradient(135deg, #FEF9C3 0%, #FFEDD5 50%, #FEE2E2 100%)', surface: 'rgba(255, 253, 240, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#F3DB7A', dark: false },
+  { id: 'seasonal-spooky', category: 'seasonal', name: 'Spooky Night', primary: '#2A1442', accent: '#F97316', bg: '#150A24', bgCss: 'linear-gradient(160deg, #120820 0%, #2B1550 100%)', surface: 'rgba(36, 18, 58, 0.88)', card: 'rgba(46, 24, 72, 0.93)', border: '#5B3590', dark: true },
 ];
+
+// Hue of a #rrggbb colour (0-360) and whether it's close to grey.
+function hueInfo(hex) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (d < 0.08) return { h: -1 };
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  return { h };
+}
+
+// Shown in each collection: light themes first, then dark; inside each group
+// by colour (greys, then red through to purple) so similar ones sit together.
+const SORTED_PRESETS = THEME_PRESETS.map((p, i) => ({ p, i })).sort((a, b) => {
+  if (a.p.id === 'default-velvet') return -1;
+  if (b.p.id === 'default-velvet') return 1;
+  if (a.p.category !== b.p.category) return a.i - b.i;
+  if (a.p.dark !== b.p.dark) return a.p.dark ? 1 : -1;
+  if (a.p.category === 'worlds') return a.i - b.i;
+  return hueInfo(a.p.accent).h - hueInfo(b.p.accent).h;
+}).map((x) => x.p);
 
 const FONT_OPTIONS = [
   { id: 'sans', name: 'Classic Sans', family: 'ui-sans-serif, system-ui, -apple-system, sans-serif' },
@@ -1726,6 +1736,10 @@ const GiftColumn = memo(function GiftColumn({
         <div className="flex items-center justify-between gap-2 text-xs">
           <p className={headerHighlighted ? 'text-white/80' : 'opacity-70'}>
             {visibleItems.length} {visibleItems.length === 1 ? 'idea' : 'ideas'}
+            {(() => {
+              const sale = visibleItems.filter((i) => typeof i.currentPrice === 'number' && i.currentPrice > 0 && i.originalPrice > i.currentPrice).length;
+              return sale > 0 ? <span className={`font-semibold ${headerHighlighted ? "text-emerald-300" : "text-emerald-700"}`}> · {sale} on sale</span> : null;
+            })()}
             {isOwnList ? ' · Your List' : isKid ? ` · ${member.name}'s List` : ''}
           </p>
 
@@ -1904,6 +1918,7 @@ const GiftColumn = memo(function GiftColumn({
                   backgroundColor: 'var(--vw-card)',
                   borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
                   borderRadius: 'var(--vw-r-inner)',
+                  boxShadow: hasPriceDrop ? 'inset 4px 0 0 #059669' : undefined,
                 }}
                 className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-75' : 'shadow-xs'} ${
                   isSelected ? 'ring-2 ring-amber-400/50' : ''
@@ -2121,30 +2136,23 @@ const GiftColumn = memo(function GiftColumn({
                           )}
 
                           {hasCurrentPrice && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              <span
-                                style={{
-                                  backgroundColor: 'var(--vw-surface)',
-                                  color: 'var(--vw-text)',
-                                  borderColor: 'var(--vw-border)',
-                                }}
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border"
-                              >
-                                <DollarSign style={{ color: 'var(--vw-accent)' }} className="w-3 h-3" />
-                                <span>${item.currentPrice.toFixed(2)}</span>
+                            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span style={{ color: 'var(--vw-text)' }} className="text-base font-bold leading-none tabular-nums">
+                                ${item.currentPrice.toFixed(2)}
                               </span>
-
                               {hasPriceDrop && (
-                                <span
-                                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-                                  className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-md"
-                                >
-                                  <TrendingDown className="w-3 h-3" />
-                                  <span>
-                                    Save {savingsPercent}% ·{' '}
-                                    <span className="line-through opacity-80">${item.originalPrice.toFixed(2)}</span>
+                                <>
+                                  <span style={{ color: 'var(--vw-muted)' }} className="text-xs line-through tabular-nums">
+                                    ${item.originalPrice.toFixed(2)}
                                   </span>
-                                </span>
+                                  <span
+                                    style={{ backgroundColor: '#047857', color: '#FFFFFF' }}
+                                    className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
+                                  >
+                                    <TrendingDown className="w-3 h-3" />
+                                    Save ${(item.originalPrice - item.currentPrice).toFixed(2)} · {savingsPercent}%
+                                  </span>
+                                </>
                               )}
                             </div>
                           )}
@@ -2584,6 +2592,7 @@ export default function App() {
 
   const [theme, setTheme] = useState(loadSavedTheme);
   const [themeCategory, setThemeCategory] = useState('classic');
+  const [themeTone, setThemeTone] = useState('all');
   const [showThemeDrawer, setShowThemeDrawer] = useState(false);
   const [wallpaperError, setWallpaperError] = useState('');
   const todayKey = new Date().toDateString();
@@ -3817,7 +3826,9 @@ export default function App() {
     );
   }
 
-  const filteredPresets = THEME_PRESETS.filter((p) => p.category === themeCategory);
+  const filteredPresets = SORTED_PRESETS.filter(
+    (p) => p.category === themeCategory && (themeTone === 'all' || (themeTone === 'dark') === p.dark)
+  );
 
   return (
     <div style={themeVars} className={`min-h-screen flex flex-col relative ${theme.easyMode ? 'vw-easy' : ''}`}>
@@ -4557,7 +4568,7 @@ export default function App() {
                       onClick={() => setThemeCategory(cat.id)}
                       style={
                         themeCategory === cat.id
-                          ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
+                          ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }
                           : {
                               backgroundColor: 'var(--vw-surface)',
                               color: 'var(--vw-text)',
@@ -4567,6 +4578,21 @@ export default function App() {
                       className="px-2.5 py-1 rounded-full text-xs font-medium border cursor-pointer"
                     >
                       {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex gap-1 mb-3 p-0.5 rounded-full border" style={{ borderColor: 'var(--vw-border)', backgroundColor: 'var(--vw-surface)' }}>
+                  {[['all', 'All'], ['light', 'Light'], ['dark', 'Dark']].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setThemeTone(id)}
+                      aria-pressed={themeTone === id}
+                      style={themeTone === id ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' } : { color: 'var(--vw-text)' }}
+                      className="flex-1 py-1 rounded-full text-xs font-medium cursor-pointer"
+                    >
+                      {label}
                     </button>
                   ))}
                 </div>
