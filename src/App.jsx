@@ -32,6 +32,9 @@ import {
   UserPlus,
   ShieldCheck,
   Baby,
+  Eye,
+  Menu,
+  Star,
   MessageCircle,
   Send,
 } from 'lucide-react';
@@ -54,6 +57,8 @@ const SHARE_OPTIONS = [
   { label: 'Third (1/3)', denom: 3 },
   { label: 'Quarter (1/4)', denom: 4 },
 ];
+
+const MAX_MOST_WANTED = 3;
 
 const SORT_OPTIONS = [
   { id: 'newest', label: 'Newest First' },
@@ -473,6 +478,7 @@ const DEFAULT_THEME_CONFIG = {
   bgImage: '',
   bgDim: 35,
   bgBlur: 4,
+  easyMode: false,
 };
 
 function WishlistIcon({ className = 'w-6 h-6' }) {
@@ -983,6 +989,7 @@ const GiftColumn = memo(function GiftColumn({
   memberNames,
   onSendMessage,
   onDeleteMessage,
+  easyMode,
 }) {
   const isKid = Boolean(member.isKid);
   const isManagerOfKid =
@@ -1022,6 +1029,7 @@ const GiftColumn = memo(function GiftColumn({
   const visibleItems = useMemo(() => {
     const filtered = isSpoilerProtectedForMe ? items.filter((item) => !item.isSecret) : [...items];
     filtered.sort((a, b) => {
+      if (Boolean(a.isMostWanted) !== Boolean(b.isMostWanted)) return a.isMostWanted ? -1 : 1;
       if (sortBy === 'oldest') {
         return new Date(a.created || 0) - new Date(b.created || 0);
       }
@@ -1081,6 +1089,17 @@ const GiftColumn = memo(function GiftColumn({
     } finally {
       setBusyItemId('');
     }
+  };
+
+  const starredCount = items.filter((i) => i.isMostWanted && !i.isSecret).length;
+
+  const toggleMostWanted = (item) => {
+    if (!item.isMostWanted && starredCount >= MAX_MOST_WANTED) {
+      setColumnError(`You can star up to ${MAX_MOST_WANTED} most-wanted gifts. Unstar one first.`);
+      return;
+    }
+    setColumnError('');
+    runItemAction(item.id, () => onEditItem(item, { isMostWanted: !item.isMostWanted }));
   };
 
   const startEditing = (item) => {
@@ -1286,7 +1305,7 @@ const GiftColumn = memo(function GiftColumn({
           </p>
 
           <div className="flex items-center gap-1.5">
-            {canEditColumnItems && visibleItems.length > 0 && (
+            {canEditColumnItems && visibleItems.length > 0 && !easyMode && (
               <button
                 type="button"
                 onClick={() => {
@@ -1312,7 +1331,7 @@ const GiftColumn = memo(function GiftColumn({
                   ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
                   : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
               }
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-transparent"
+              className={`items-center gap-1 px-2 py-0.5 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
             >
               <ArrowUpDown className="w-3 h-3 opacity-80" />
               <select
@@ -1456,7 +1475,7 @@ const GiftColumn = memo(function GiftColumn({
                 key={item.id}
                 style={{
                   backgroundColor: 'var(--vw-card)',
-                  borderColor: isSelected ? 'var(--vw-accent)' : 'var(--vw-border)',
+                  borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
                   borderRadius: 'var(--vw-r-inner)',
                 }}
                 className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-75' : 'shadow-xs'} ${
@@ -1609,6 +1628,12 @@ const GiftColumn = memo(function GiftColumn({
                         )}
 
                         <div className="flex-1 min-w-0">
+                          {item.isMostWanted && !item.isSecret && (
+                            <span className="inline-flex items-center gap-1 mb-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400 text-amber-950">
+                              <Star className="w-3 h-3 fill-current" />
+                              Most wanted
+                            </span>
+                          )}
                           {hasLink && !selectMode ? (
                             <a href={item.link} target="_blank" rel="noopener noreferrer" className="group block">
                               <div className="flex items-start justify-between gap-2">
@@ -1776,6 +1801,20 @@ const GiftColumn = memo(function GiftColumn({
                               <Pencil className="w-3.5 h-3.5" />
                               <span>Edit</span>
                             </button>
+                            {!item.isSecret && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => toggleMostWanted(item)}
+                                aria-pressed={Boolean(item.isMostWanted)}
+                                className={`text-xs disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer ${
+                                  item.isMostWanted ? 'text-amber-600 font-semibold' : 'opacity-75 hover:opacity-100'
+                                }`}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${item.isMostWanted ? 'fill-current' : ''}`} />
+                                <span>{item.isMostWanted ? 'Most wanted' : 'Star'}</span>
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -2092,7 +2131,15 @@ export default function App() {
   const [themeCategory, setThemeCategory] = useState('classic');
   const [showThemeDrawer, setShowThemeDrawer] = useState(false);
   const [wallpaperError, setWallpaperError] = useState('');
-  const [dismissedNotice, setDismissedNotice] = useState(false);
+  const todayKey = new Date().toDateString();
+  const [dismissedNotice, setDismissedNoticeState] = useState(
+    () => localStorage.getItem('velvet_bday_dismissed') === todayKey
+  );
+  const setDismissedNotice = (v) => {
+    setDismissedNoticeState(v);
+    if (v) localStorage.setItem('velvet_bday_dismissed', todayKey);
+  };
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
 
   useEffect(() => {
     try {
@@ -2148,7 +2195,8 @@ export default function App() {
 
   const resetTheme = useCallback(() => {
     setWallpaperError('');
-    setTheme(DEFAULT_THEME_CONFIG);
+    // Keep Easy View on: someone who relies on it shouldn't lose it by resetting colours.
+    setTheme((prev) => ({ ...DEFAULT_THEME_CONFIG, easyMode: prev.easyMode }));
   }, []);
 
   const handlePhotoUpload = useCallback(async (e) => {
@@ -2457,6 +2505,18 @@ export default function App() {
     }
     return map;
   }, [items]);
+
+  // Birthday nudges for everyone except the birthday person themselves.
+  const birthdayNudges = useMemo(() => {
+    return upcomingBirthdays
+      .filter((entry) => entry.member.isKid || entry.member.id !== user?.id)
+      .map((entry) => ({
+        ...entry,
+        hasMyGift: (itemsByRecipient[entry.member.id] || []).some(
+          (item) => Array.isArray(item.claims) && item.claims.some((c) => c.userId === user?.id)
+        ),
+      }));
+  }, [upcomingBirthdays, itemsByRecipient, user?.id]);
 
   const formatBirthday = (m, d) => `${m} ${String(d).padStart(2, '0')}`;
 
@@ -3188,7 +3248,7 @@ export default function App() {
   const filteredPresets = THEME_PRESETS.filter((p) => p.category === themeCategory);
 
   return (
-    <div style={themeVars} className="min-h-screen flex flex-col relative">
+    <div style={themeVars} className={`min-h-screen flex flex-col relative ${theme.easyMode ? 'vw-easy' : ''}`}>
       <div id="vw-portal" />
       {theme.bgImage && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
@@ -3210,7 +3270,7 @@ export default function App() {
         className="px-4 py-3 shadow-md sticky top-0 z-20"
       >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 max-w-full">
             <div
               style={{ backgroundColor: 'var(--vw-accent)' }}
               className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 p-1 shadow-xs"
@@ -3232,7 +3292,7 @@ export default function App() {
                       localStorage.setItem('velvet_active_board_id', e.target.value);
                       requestAnimationFrame(() => scrollToColumn(0));
                     }}
-                    className="bg-transparent text-base sm:text-sm font-semibold text-white focus:outline-none cursor-pointer"
+                    className="bg-transparent text-base sm:text-sm font-semibold text-white focus:outline-none cursor-pointer max-w-[58vw] sm:max-w-xs truncate"
                   >
                     {boards.map((b) => (
                       <option key={b.id} value={b.id} className="bg-neutral-900 text-white">
@@ -3245,7 +3305,7 @@ export default function App() {
                   </select>
                 </div>
 
-                {currentBoard && (
+                {currentBoard && (!theme.easyMode || showMoreMenu) && (
                   <button
                     type="button"
                     onClick={copyBoardCode}
@@ -3258,7 +3318,7 @@ export default function App() {
                 )}
               </div>
 
-              <p className="text-xs text-white/80 mt-0.5 flex flex-wrap items-center gap-1.5">
+              <p className={`text-xs text-white/80 mt-0.5 flex-wrap items-center gap-1.5 ${theme.easyMode && !showMoreMenu ? 'hidden' : 'flex'}`}>
                 <span>
                   Signed in as <strong className="text-white">{user.name}</strong>
                 </span>
@@ -3278,7 +3338,18 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            {currentBoard && (
+            {theme.easyMode && (
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((v) => !v)}
+                aria-expanded={showMoreMenu}
+                className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white font-semibold border border-white/15 cursor-pointer"
+              >
+                {showMoreMenu ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5" />}
+                <span>{showMoreMenu ? 'Less' : 'More'}</span>
+              </button>
+            )}
+            {currentBoard && (!theme.easyMode || showMoreMenu) && (
               <>
                 <button
                   type="button"
@@ -3319,6 +3390,7 @@ export default function App() {
               <span>Theme</span>
             </button>
 
+            {(!theme.easyMode || showMoreMenu) && (<>
             <button
               type="button"
               onClick={() => openBoardModal('create')}
@@ -3335,51 +3407,62 @@ export default function App() {
               className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl bg-black/25 hover:bg-black/40 text-white border border-white/15 transition cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Sign Out</span>
+              <span className={theme.easyMode ? '' : 'hidden sm:inline'}>Sign Out</span>
             </button>
+            </>)}
           </div>
         </div>
       </header>
 
-      {!dismissedNotice && upcomingBirthdays.length > 0 && (
+      {!dismissedNotice && birthdayNudges.length > 0 && (
         <div
           style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
           className="px-4 py-2 text-xs relative z-10 shadow-xs"
         >
-          <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Bell className="w-3.5 h-3.5 shrink-0" />
-              {upcomingBirthdays.map((entry) => (
-                <button
-                  key={entry.member.id}
-                  type="button"
-                  onClick={() => scrollToColumn(entry.idx)}
-                  className="inline-flex items-center gap-1 bg-black/20 hover:bg-black/30 px-2.5 py-0.5 rounded-full font-medium cursor-pointer"
-                >
-                  {entry.info.isToday ? (
-                    <>
-                      <Sparkles className="w-3 h-3 text-amber-300" />
-                      <span>Today is {entry.member.name}'s Birthday!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Cake className="w-3 h-3" />
-                      <span>
-                        {entry.member.name}'s birthday is in {entry.info.daysUntil}{' '}
-                        {entry.info.daysUntil === 1 ? 'day' : 'days'} ({entry.member.birthday})
+          <div className="max-w-7xl mx-auto flex items-start justify-between gap-2">
+            <div className="flex-1 space-y-1.5">
+              {birthdayNudges.map((entry) => {
+                const when = entry.info.isToday
+                  ? 'is today'
+                  : entry.info.daysUntil === 1
+                  ? 'is tomorrow'
+                  : `is in ${entry.info.daysUntil} days`;
+                return (
+                  <button
+                    key={entry.member.id}
+                    type="button"
+                    onClick={() => scrollToColumn(entry.idx)}
+                    className="w-full flex items-center gap-2 bg-black/20 hover:bg-black/30 px-3 py-1.5 rounded-xl text-left cursor-pointer"
+                  >
+                    {entry.info.isToday ? (
+                      <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <Cake className="w-4 h-4 shrink-0" />
+                    )}
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-semibold">
+                        {entry.member.name}'s birthday {when}
                       </span>
-                    </>
-                  )}
-                </button>
-              ))}
+                      <span className="block text-white/85">
+                        {entry.hasMyGift
+                          ? "You've got something sorted ✓"
+                          : entry.info.isToday
+                          ? 'Send them some love 🎉'
+                          : 'Nothing from you yet. Tap to see their list'}
+                      </span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 shrink-0 opacity-75" />
+                  </button>
+                );
+              })}
             </div>
             <button
               type="button"
               onClick={() => setDismissedNotice(true)}
-              aria-label="Dismiss birthday alert"
-              className="p-1 rounded hover:bg-black/20 cursor-pointer shrink-0"
+              aria-label="Hide birthday reminders for today"
+              className="p-1.5 rounded hover:bg-black/20 cursor-pointer shrink-0"
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -3502,6 +3585,7 @@ export default function App() {
               memberNames={memberNames}
               onSendMessage={handleSendMessage}
               onDeleteMessage={handleDeleteMessage}
+              easyMode={Boolean(theme.easyMode)}
             />
           ))}
         </main>
@@ -3827,6 +3911,34 @@ export default function App() {
             </div>
 
             <div className="p-5 space-y-6 overflow-y-auto flex-1">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(theme.easyMode)}
+                onClick={() => setTheme((prev) => ({ ...prev, easyMode: !prev.easyMode }))}
+                style={{
+                  backgroundColor: theme.easyMode ? 'var(--vw-primary)' : 'var(--vw-surface)',
+                  color: theme.easyMode ? '#FFFFFF' : 'var(--vw-text)',
+                  borderColor: 'var(--vw-border)',
+                }}
+                className="w-full flex items-center gap-3 p-4 rounded-2xl border text-left cursor-pointer"
+              >
+                <Eye className="w-6 h-6 shrink-0" />
+                <span className="flex-1">
+                  <span className="block text-base font-semibold">Easy View</span>
+                  <span className="block text-xs opacity-80">
+                    Bigger text and buttons, fewer menus. Great for grandparents. Only changes this device.
+                  </span>
+                </span>
+                <span
+                  className={`w-12 h-7 rounded-full p-1 flex shrink-0 transition ${
+                    theme.easyMode ? 'bg-white/30 justify-end' : 'bg-black/15 justify-start'
+                  }`}
+                >
+                  <span className="w-5 h-5 rounded-full bg-white shadow" />
+                </span>
+              </button>
+
               <div>
                 <p style={{ color: 'var(--vw-muted)' }} className="text-xs font-semibold uppercase tracking-wider mb-2">
                   Theme Collections

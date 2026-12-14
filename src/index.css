@@ -1,1 +1,18 @@
 @import "tailwindcss";
+
+/* Easy View: scale the whole UI up (Tailwind sizes are rem-based)
+   and lift the tiny fixed-pixel labels to readable sizes. */
+html:has(.vw-easy) {
+  font-size: 19px;
+}
+.vw-easy .text-\[10px\] {
+  font-size: 13px;
+}
+.vw-easy .text-\[11px\] {
+  font-size: 14px;
+}
+.vw-easy button,
+.vw-easy select,
+.vw-easy a {
+  min-height: 2rem;
+}
