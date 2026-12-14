@@ -771,6 +771,35 @@ function getClaimSummary(claims, currentUserId) {
   };
 }
 
+// Money for split gifts. paidSplits is { buyer, buyerName, paid: { [userId]: true } };
+// whoever bought it fronted the cost and the other claimants owe them their share.
+function getMoney(item, currentUserId) {
+  const ps = item?.paidSplits && !Array.isArray(item.paidSplits) && typeof item.paidSplits === 'object' ? item.paidSplits : null;
+  const claims = Array.isArray(item?.claims) ? item.claims : [];
+  const price = typeof item?.currentPrice === 'number' && item.currentPrice > 0 ? item.currentPrice : null;
+  const amountFor = (c) => (price ? Math.round((price / (c.denom || 1)) * 100) / 100 : null);
+  const buyerId = ps?.buyer || '';
+  const paid = ps?.paid || {};
+  const owing = buyerId
+    ? claims.filter((c) => c.userId !== buyerId).map((c) => ({ ...c, amount: amountFor(c), paid: Boolean(paid[c.userId]) }))
+    : [];
+  const mine = claims.find((c) => c.userId === currentUserId) || null;
+  return {
+    buyerId,
+    buyerName: ps?.buyerName || claims.find((c) => c.userId === buyerId)?.by || 'Someone',
+    iAmBuyer: Boolean(buyerId) && buyerId === currentUserId,
+    myAmount: mine ? amountFor(mine) : null,
+    iPaid: Boolean(paid[currentUserId]),
+    owing,
+    unpaid: owing.filter((o) => !o.paid),
+    price,
+  };
+}
+
+function formatMoney(n) {
+  return `$${Number(n).toFixed(2)}`;
+}
+
 function formatRemainingFraction(remainingUnits) {
   if (remainingUnits < 100) return '0 (Full)';
   if (Math.abs(remainingUnits - 5000) < 50) return '1/2 left';
@@ -1413,6 +1442,12 @@ const GiftColumn = memo(function GiftColumn({
   easyMode,
   newIds,
   onSaveProfile,
+  onMarkBought,
+  onPayBuyer,
+  onMarkPaid,
+  onUndoBought,
+  onMarkGiven,
+  onUndoGiven,
 }) {
   const isKid = Boolean(member.isKid);
   const isManagerOfKid =
@@ -1443,6 +1478,42 @@ const GiftColumn = memo(function GiftColumn({
   const [editingItemId, setEditingItemId] = useState('');
   const [photo, setPhoto] = useState(null);
   const [adding, setAdding] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const [lookupMsg, setLookupMsg] = useState('');
+  const [fetchedImage, setFetchedImage] = useState('');
+  const [editFetchedImage, setEditFetchedImage] = useState('');
+  const lastLookedRef = useRef('');
+  // Ask the server to read the product page, then fill in whatever is still empty.
+  const lookupLink = async (rawLink, fill) => {
+    const norm = normalizeUrl(rawLink);
+    if (!norm.valid || !norm.value || lastLookedRef.current === norm.value) return;
+    lastLookedRef.current = norm.value;
+    setLooking(true);
+    setLookupMsg('');
+    try {
+      const r = await pb.send('/api/velvet/unfurl', { method: 'POST', body: { url: norm.value } });
+      if (r?.ok) {
+        fill(r);
+        setLookupMsg('Filled in what we could find. Check it looks right.');
+      } else {
+        setLookupMsg("Couldn't read that page. Add the details yourself.");
+      }
+    } catch {
+      setLookupMsg("Couldn't read that page. Add the details yourself.");
+    } finally {
+      setLooking(false);
+    }
+  };
+  const fillAdd = (r) => {
+    setTitle((t) => t || r.title || '');
+    setPrice((pr) => pr || (r.price ? String(r.price) : ''));
+    if (r.image) setFetchedImage(r.image);
+  };
+  const fillEdit = (r) => {
+    setEditTitle((t) => t || r.title || '');
+    setEditPrice((pr) => pr || (r.price ? String(r.price) : ''));
+    if (r.image) setEditFetchedImage(r.image);
+  };
   const [splitOpenId, setSplitOpenId] = useState('');
   const addFormRef = useRef(null);
   useEffect(() => {
@@ -1458,7 +1529,7 @@ const GiftColumn = memo(function GiftColumn({
 
   const editTitleInputRef = useRef(null);
 
-  const visibleItems = useMemo(() => {
+  const allVisibleItems = useMemo(() => {
     const filtered = isSpoilerProtectedForMe ? items.filter((item) => !item.isSecret) : [...items];
     filtered.sort((a, b) => {
       if (Boolean(a.isMostWanted) !== Boolean(b.isMostWanted)) return a.isMostWanted ? -1 : 1;
@@ -1479,6 +1550,12 @@ const GiftColumn = memo(function GiftColumn({
     });
     return filtered;
   }, [items, isSpoilerProtectedForMe, sortBy]);
+  const visibleItems = useMemo(() => allVisibleItems.filter((i) => !i.givenYear), [allVisibleItems]);
+  const givenItems = useMemo(
+    () => allVisibleItems.filter((i) => i.givenYear).sort((a, b) => b.givenYear - a.givenYear),
+    [allVisibleItems]
+  );
+  const [showGiven, setShowGiven] = useState(false);
 
   useEffect(() => {
     setEditingItemId('');
@@ -1540,6 +1617,9 @@ const GiftColumn = memo(function GiftColumn({
     setConfirmDeleteId('');
     setEditingItemId(item.id);
     setEditPhoto(null);
+    setEditFetchedImage('');
+    setLookupMsg('');
+    lastLookedRef.current = '';
     setEditPhotoRemoved(false);
     setEditTitle(item.title || '');
     setEditLink(item.link || '');
@@ -1597,6 +1677,7 @@ const GiftColumn = memo(function GiftColumn({
         originalPrice: nextOriginalPrice,
       };
       if (editPhoto) updates.photo = editPhoto;
+      else if (editFetchedImage && !item.photo && !item.imageUrl && !editPhotoRemoved) updates.imageUrl = editFetchedImage;
       else if (editPhotoRemoved && item.photo) updates.photo = null;
       await onEditItem(item, updates);
       cancelEditing();
@@ -1638,7 +1719,11 @@ const GiftColumn = memo(function GiftColumn({
         initialDenom: secretMode ? selectedDenom : null,
         isSecret: secretMode,
         photo,
+        imageUrl: !photo && fetchedImage ? fetchedImage : '',
       });
+      setFetchedImage('');
+      setLookupMsg('');
+      lastLookedRef.current = '';
       setPhoto(null);
       setAdding(false);
       setTitle('');
@@ -1873,7 +1958,7 @@ const GiftColumn = memo(function GiftColumn({
                   borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
                   borderRadius: 'var(--vw-r-inner)',
                 }}
-                className={`border transition overflow-hidden ${summary.isFullyClaimed ? 'opacity-70' : ''} ${
+                className={`border transition overflow-hidden ${summary.isFullyClaimed && !summary.myClaim ? 'opacity-70' : ''} ${
                   isSelected ? 'ring-2 ring-amber-400/50' : ''
                 }`}
               >
@@ -1936,7 +2021,11 @@ const GiftColumn = memo(function GiftColumn({
                       <input
                         type="text"
                         value={editLink}
-                        onChange={(e) => setEditLink(e.target.value)}
+                        onChange={(e) => {
+                          setEditLink(e.target.value);
+                          lastLookedRef.current = '';
+                        }}
+                        onBlur={() => lookupLink(editLink, fillEdit)}
                         placeholder="Product URL"
                         style={{
                           backgroundColor: 'var(--vw-input)',
@@ -2133,8 +2222,8 @@ const GiftColumn = memo(function GiftColumn({
                       {!isSpoilerProtectedForMe && (summary.myClaim || summary.others.length > 0) && (
                         <p style={{ color: 'var(--vw-muted)' }} className="mt-3 text-xs">
                           {[
-                            summary.myClaim && `You: ${denomLabel(summary.myClaim.denom)}`,
-                            ...summary.others.map((c) => `${c.by}: ${denomLabel(c.denom)}`),
+                            summary.myClaim && `You: ${denomLabel(summary.myClaim.denom)}${summary.myClaim.bought ? ' (bought)' : ''}`,
+                            ...summary.others.map((c) => `${c.by}: ${denomLabel(c.denom)}${c.bought ? ' (bought)' : ''}`),
                           ]
                             .filter(Boolean)
                             .join(' · ')}
@@ -2234,34 +2323,114 @@ const GiftColumn = memo(function GiftColumn({
                                 </div>
                               </div>
                             ) : (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isBusy}
-                                  onClick={() => runItemAction(item.id, () => onReleaseShare(item))}
-                                  style={{
-                                    backgroundColor: 'var(--vw-primary)',
-                                    color: '#FFFFFF',
-                                    borderRadius: 'var(--vw-r-btn)',
-                                  }}
-                                  className="flex-1 py-1.5 px-3 text-xs font-medium hover:opacity-90 disabled:opacity-50 transition flex items-center justify-center gap-1.5 cursor-pointer"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>Release My {denomLabel(summary.myClaim.denom)} Share</span>
-                                </button>
+                              (() => {
+                                const money = getMoney(item, currentUser.id);
+                                const bought = Boolean(summary.myClaim.bought);
+                                const linkBtn = 'text-xs underline underline-offset-2 cursor-pointer disabled:opacity-40';
+                                const primary = {
+                                  backgroundColor: 'var(--vw-accent)',
+                                  color: 'var(--vw-on-accent)',
+                                  borderRadius: 'var(--vw-r-btn)',
+                                };
+                                return (
+                                  <div className="space-y-2">
+                                    {money.buyerId && (
+                                      <p style={{ color: 'var(--vw-muted)' }} className="text-xs">
+                                        {money.iAmBuyer ? 'You bought this.' : `${money.buyerName} bought this.`}
+                                        {!money.iAmBuyer && money.iPaid && ' You have paid your share.'}
+                                      </p>
+                                    )}
 
-                                {item.isSecret && (
-                                  <button
-                                    type="button"
-                                    disabled={isBusy}
-                                    onClick={() => setConfirmDeleteId(item.id)}
-                                    title="Delete secret gift"
-                                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                              </div>
+                                    {money.iAmBuyer &&
+                                      money.owing.map((o) => (
+                                        <div key={o.userId} className="flex items-center justify-between gap-2 text-xs">
+                                          <span style={{ color: o.paid ? 'var(--vw-muted)' : 'var(--vw-text)' }}>
+                                            {o.by} {o.paid ? 'paid' : 'owes you'}
+                                            {o.amount !== null ? ` ${formatMoney(o.amount)}` : ''}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            disabled={isBusy}
+                                            onClick={() => runItemAction(item.id, () => onMarkPaid(item, o.userId, !o.paid))}
+                                            style={{ color: 'var(--vw-muted)' }}
+                                            className={linkBtn}
+                                          >
+                                            {o.paid ? 'Undo' : 'Mark paid'}
+                                          </button>
+                                        </div>
+                                      ))}
+
+                                    <div className="flex items-center gap-3">
+                                      {!money.buyerId ? (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => runItemAction(item.id, () => onMarkBought(item))}
+                                          style={primary}
+                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          I bought it
+                                        </button>
+                                      ) : !money.iAmBuyer && !money.iPaid ? (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => runItemAction(item.id, () => onPayBuyer(item))}
+                                          style={primary}
+                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          I paid {money.buyerName}
+                                          {money.myAmount !== null ? ` ${formatMoney(money.myAmount)}` : ''}
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => runItemAction(item.id, () => onMarkGiven(item))}
+                                          style={primary}
+                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                        >
+                                          Mark as given
+                                        </button>
+                                      )}
+
+                                      {bought ? (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => runItemAction(item.id, () => onUndoBought(item))}
+                                          style={{ color: 'var(--vw-muted)' }}
+                                          className={`${linkBtn} shrink-0`}
+                                        >
+                                          Undo
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => runItemAction(item.id, () => onReleaseShare(item))}
+                                          style={{ color: 'var(--vw-muted)' }}
+                                          className={`${linkBtn} shrink-0`}
+                                        >
+                                          Give up my {denomLabel(summary.myClaim.denom)}
+                                        </button>
+                                      )}
+
+                                      {item.isSecret && !bought && (
+                                        <button
+                                          type="button"
+                                          disabled={isBusy}
+                                          onClick={() => setConfirmDeleteId(item.id)}
+                                          title="Delete secret gift"
+                                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })()
                             )
                           ) : summary.isFullyClaimed ? (
                             <div
@@ -2342,6 +2511,42 @@ const GiftColumn = memo(function GiftColumn({
         )}
       </div>
 
+      {givenItems.length > 0 && (
+        <div className="px-5 pb-4">
+          <button
+            type="button"
+            onClick={() => setShowGiven((v) => !v)}
+            aria-expanded={showGiven}
+            style={{ color: 'var(--vw-muted)' }}
+            className="text-xs flex items-center gap-1.5 cursor-pointer"
+          >
+            {showGiven ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            Given before ({givenItems.length})
+          </button>
+          {showGiven && (
+            <ul className="mt-2 space-y-1.5">
+              {givenItems.map((g) => (
+                <li key={g.id} className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate">{g.title}</span>
+                  <span style={{ color: 'var(--vw-muted)' }} className="shrink-0 text-xs">
+                    {g.givenYear}
+                    {!isOwnList && (
+                      <button
+                        type="button"
+                        onClick={() => runItemAction(g.id, () => onUndoGiven(g))}
+                        className="ml-2 underline underline-offset-2 cursor-pointer"
+                      >
+                        Undo
+                      </button>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
       {adding && (
       <form
         ref={addFormRef}
@@ -2379,6 +2584,39 @@ const GiftColumn = memo(function GiftColumn({
           </span>
         </div>
 
+        <div>
+          <input
+            type="text"
+            inputMode="url"
+            autoCapitalize="off"
+            autoCorrect="off"
+            placeholder="Paste a link to fill in the rest"
+            value={link}
+            onChange={(e) => {
+              setLink(e.target.value);
+              lastLookedRef.current = '';
+            }}
+            onBlur={() => lookupLink(link, fillAdd)}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData('text') || '';
+              setTimeout(() => lookupLink(pasted, fillAdd), 0);
+            }}
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="w-full px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          {(looking || lookupMsg) && (
+            <p style={{ color: 'var(--vw-muted)' }} className="mt-1 text-[11px] flex items-center gap-1.5">
+              {looking && <Loader2 className="w-3 h-3 animate-spin" />}
+              {looking ? 'Looking up the details...' : lookupMsg}
+            </p>
+          )}
+        </div>
+
         <div className="flex items-center gap-1.5">
           <input
             type="text"
@@ -2399,23 +2637,19 @@ const GiftColumn = memo(function GiftColumn({
             }}
             className="flex-1 min-w-0 px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
           />
-          <PhotoPicker file={photo} onPick={setPhoto} onClear={() => setPhoto(null)} onError={setColumnError} />
+          <PhotoPicker
+            file={photo}
+            existingUrl={fetchedImage}
+            onPick={setPhoto}
+            onClear={() => {
+              setPhoto(null);
+              setFetchedImage('');
+            }}
+            onError={setColumnError}
+          />
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
-          <input
-            type="text"
-            placeholder="Product URL (optional)"
-            value={link}
-            onChange={(e) => setLink(e.target.value)}
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
           <input
             type="text"
             inputMode="decimal"
@@ -2430,9 +2664,6 @@ const GiftColumn = memo(function GiftColumn({
             }}
             className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
           />
-        </div>
-
-        <div className={canEditColumnItems ? '' : 'grid grid-cols-2 gap-1.5'}>
           <input
             type="text"
             placeholder="Size / color / note"
@@ -2446,28 +2677,28 @@ const GiftColumn = memo(function GiftColumn({
             }}
             className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
           />
-
-          {!canEditColumnItems && (
-            <select
-              value={selectedDenom}
-              onChange={(e) => setSelectedDenom(Number(e.target.value))}
-              aria-label="Your split share"
-              style={{
-                backgroundColor: 'var(--vw-input)',
-                borderColor: 'var(--vw-border)',
-                color: 'var(--vw-text)',
-                borderRadius: 'var(--vw-r-btn)',
-              }}
-              className="w-full px-2 py-1.5 text-base sm:text-xs border focus:outline-none"
-            >
-              {SHARE_OPTIONS.map((opt) => (
-                <option key={opt.denom} value={opt.denom}>
-                  Claim {opt.label}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
+
+        {!canEditColumnItems && (
+          <select
+            value={selectedDenom}
+            onChange={(e) => setSelectedDenom(Number(e.target.value))}
+            aria-label="Your split share"
+            style={{
+              backgroundColor: 'var(--vw-input)',
+              borderColor: 'var(--vw-border)',
+              color: 'var(--vw-text)',
+              borderRadius: 'var(--vw-r-btn)',
+            }}
+            className="w-full px-2 py-1.5 text-base sm:text-xs border focus:outline-none"
+          >
+            {SHARE_OPTIONS.map((opt) => (
+              <option key={opt.denom} value={opt.denom}>
+                Claim {opt.label}
+              </option>
+            ))}
+          </select>
+        )}
 
         <button
           type="submit"
@@ -3029,6 +3260,50 @@ export default function App() {
     return out;
   }, [boardColumns, itemsByRecipient, seen, user?.id]);
 
+  // ---- Top-bar activity: new ideas and who owes whom. Nothing is pushed to anyone; it only
+  // shows here, for you, when you open the app.
+  const [showActivity, setShowActivity] = useState(false);
+  const activity = useMemo(() => {
+    const rows = [];
+    const colIdx = (it) => boardColumns.findIndex((c) => c.id === (it.recipientProfile || it.recipient));
+    for (const col of boardColumns) {
+      const ids = newIdsByColumn[col.id];
+      if (!ids) continue;
+      rows.push({
+        key: `new-${col.id}`,
+        kind: 'new',
+        text: `${ids.size} new ${ids.size === 1 ? 'idea' : 'ideas'} on ${col.name}'s list`,
+        idx: boardColumns.indexOf(col),
+      });
+    }
+    for (const it of items) {
+      if (it.givenYear || !Array.isArray(it.claims) || !it.claims.length) continue;
+      const m = getMoney(it, user?.id);
+      if (!m.buyerId) continue;
+      const idx = colIdx(it);
+      if (m.iAmBuyer) {
+        for (const o of m.unpaid) {
+          rows.push({
+            key: `owed-${it.id}-${o.userId}`,
+            kind: 'money',
+            text: `${o.by} owes you${o.amount !== null ? ` ${formatMoney(o.amount)}` : ''} for ${it.title}`,
+            idx,
+          });
+        }
+      } else if (m.myAmount !== null || it.claims.some((c) => c.userId === user?.id)) {
+        if (it.claims.some((c) => c.userId === user?.id) && !m.iPaid) {
+          rows.push({
+            key: `owe-${it.id}`,
+            kind: 'money',
+            text: `You owe ${m.buyerName}${m.myAmount !== null ? ` ${formatMoney(m.myAmount)}` : ''} for ${it.title}`,
+            idx,
+          });
+        }
+      }
+    }
+    return rows;
+  }, [boardColumns, newIdsByColumn, items, user?.id]);
+
   const prevActiveRef = useRef('');
   const activeSinceRef = useRef(Date.now());
   const activeColumnId = boardColumns[activeColumnIdx]?.id || '';
@@ -3384,7 +3659,7 @@ export default function App() {
   };
 
   const handleAddItem = useCallback(
-    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret, photo }) => {
+    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret, photo, imageUrl }) => {
       if (!currentBoard?.id || !user?.id) return;
       const payload = {
         board: currentBoard.id,
@@ -3400,6 +3675,7 @@ export default function App() {
             ? [{ userId: user.id, by: user.name, denom: initialDenom }]
             : [],
         isSecret,
+        ...(imageUrl ? { imageUrl } : {}),
       };
       const created = await pb.collection('items').create(photo ? toFormData({ ...payload, photo }) : payload);
       rememberMine(created.id);
@@ -3460,11 +3736,98 @@ export default function App() {
       const latestItem = await pb.collection('items').getOne(item.id).catch(() => item);
       const existingClaims = Array.isArray(latestItem.claims) ? latestItem.claims : [];
       const nextClaims = existingClaims.filter((c) => c.userId !== user.id);
-      const updated = await pb.collection('items').update(item.id, { claims: nextClaims });
+      const ps = latestItem.paidSplits && !Array.isArray(latestItem.paidSplits) ? latestItem.paidSplits : null;
+      if (ps?.buyer === user.id && nextClaims.length > 0) {
+        throw new Error("You bought this, so tap Undo first.");
+      }
+      const update = { claims: nextClaims };
+      if (ps) {
+        const paid = { ...(ps.paid || {}) };
+        delete paid[user.id];
+        update.paidSplits = nextClaims.length === 0 || ps.buyer === user.id ? null : { ...ps, paid };
+      }
+      const updated = await pb.collection('items').update(item.id, update);
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
     },
     [user]
   );
+
+  // Bought / paid / given. Always works from the latest copy of the gift so two people
+  // tapping at once don't overwrite each other.
+  const saveItemChange = useCallback(
+    async (item, change) => {
+      if (!user?.id) return;
+      const latest = await pb.collection('items').getOne(item.id).catch(() => item);
+      const claims = (Array.isArray(latest.claims) ? latest.claims : []).map((c) => ({ ...c }));
+      const ps =
+        latest.paidSplits && !Array.isArray(latest.paidSplits) && typeof latest.paidSplits === 'object'
+          ? { ...latest.paidSplits, paid: { ...(latest.paidSplits.paid || {}) } }
+          : null;
+      const next = change({ claims, ps, latest });
+      const updated = await pb.collection('items').update(item.id, next);
+      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+    },
+    [user?.id]
+  );
+
+  const handleMarkBought = useCallback(
+    (item) =>
+      saveItemChange(item, ({ claims, ps }) => {
+        const mine = claims.find((c) => c.userId === user.id);
+        if (!mine) throw new Error('Claim this gift first.');
+        if (ps?.buyer && ps.buyer !== user.id) throw new Error(`${ps.buyerName || 'Someone'} already bought this.`);
+        mine.bought = true;
+        return { claims, paidSplits: { buyer: user.id, buyerName: user.name, paid: ps?.paid || {} } };
+      }),
+    [saveItemChange, user]
+  );
+
+  const handlePayBuyer = useCallback(
+    (item) =>
+      saveItemChange(item, ({ claims, ps }) => {
+        const mine = claims.find((c) => c.userId === user.id);
+        if (!mine || !ps?.buyer) throw new Error('Nobody has bought this yet.');
+        mine.bought = true;
+        ps.paid[user.id] = true;
+        return { claims, paidSplits: ps };
+      }),
+    [saveItemChange, user]
+  );
+
+  const handleMarkPaid = useCallback(
+    (item, userId, value) =>
+      saveItemChange(item, ({ claims, ps }) => {
+        if (ps?.buyer !== user.id) throw new Error('Only the person who bought it can do that.');
+        ps.paid[userId] = Boolean(value);
+        const them = claims.find((c) => c.userId === userId);
+        if (them) them.bought = Boolean(value);
+        return { claims, paidSplits: ps };
+      }),
+    [saveItemChange, user]
+  );
+
+  const handleUndoBought = useCallback(
+    (item) =>
+      saveItemChange(item, ({ claims, ps }) => {
+        const mine = claims.find((c) => c.userId === user.id);
+        if (ps?.buyer === user.id) {
+          claims.forEach((c) => {
+            c.bought = false;
+          });
+          return { claims, paidSplits: null };
+        }
+        if (mine) mine.bought = false;
+        if (ps) ps.paid[user.id] = false;
+        return { claims, paidSplits: ps };
+      }),
+    [saveItemChange, user]
+  );
+
+  const handleMarkGiven = useCallback(
+    (item) => saveItemChange(item, () => ({ givenYear: new Date().getFullYear() })),
+    [saveItemChange]
+  );
+  const handleUndoGiven = useCallback((item) => saveItemChange(item, () => ({ givenYear: 0 })), [saveItemChange]);
 
   const handleDeleteItem = useCallback(async (itemId) => {
     await pb.collection('items').delete(itemId);
@@ -3867,6 +4230,58 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowActivity((v) => !v)}
+                aria-expanded={showActivity}
+                aria-label={activity.length ? `Activity, ${activity.length} items` : 'Activity'}
+                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
+              >
+                <Bell className="w-5 h-5" />
+                {activity.length > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {activity.length}
+                  </span>
+                )}
+              </button>
+              {showActivity && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowActivity(false)} />
+                  <div
+                    role="dialog"
+                    aria-label="Activity"
+                    style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
+                    className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-full sm:mt-2 z-50 sm:w-80 border shadow-xl py-2 text-sm max-h-[60dvh] overflow-y-auto"
+                  >
+                    {activity.length === 0 ? (
+                      <p style={{ color: 'var(--vw-muted)' }} className="px-4 py-3">
+                        Nothing new. You're all caught up.
+                      </p>
+                    ) : (
+                      activity.map((a) => (
+                        <button
+                          key={a.key}
+                          type="button"
+                          onClick={() => {
+                            setShowActivity(false);
+                            if (a.idx >= 0) scrollToColumn(a.idx);
+                          }}
+                          className="w-full flex items-start gap-3 px-4 py-2.5 text-left hover:bg-black/5 cursor-pointer"
+                        >
+                          {a.kind === 'money' ? (
+                            <DollarSign style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 mt-0.5 shrink-0" />
+                          ) : (
+                            <Gift style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 mt-0.5 shrink-0" />
+                          )}
+                          <span>{a.text}</span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setShowThemeDrawer(true)}
@@ -4070,6 +4485,12 @@ export default function App() {
               onEditItem={handleEditItem}
               onClaimShare={handleClaimShare}
               onReleaseShare={handleReleaseShare}
+              onMarkBought={handleMarkBought}
+              onPayBuyer={handlePayBuyer}
+              onMarkPaid={handleMarkPaid}
+              onUndoBought={handleUndoBought}
+              onMarkGiven={handleMarkGiven}
+              onUndoGiven={handleUndoGiven}
               onDeleteItem={handleDeleteItem}
               onBulkDeleteItems={handleBulkDeleteItems}
               messages={messagesByAbout[member.id]}
