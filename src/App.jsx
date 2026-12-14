@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
 import { createPortal } from 'react-dom';
 import PocketBase from 'pocketbase';
+import { sceneUrl } from './scenes.js';
 import {
   EyeOff,
   Check,
@@ -67,156 +68,13 @@ const SORT_OPTIONS = [
   { id: 'price-desc', label: 'Price: High → Low' },
 ];
 
-function svgScene(svgString) {
-  return `url("data:image/svg+xml,${encodeURIComponent(svgString.trim())}")`;
-}
-
-const WORLD_SCENES = {
-  soccer: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="pitch" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#14532d"/>
-          <stop offset="50%" stop-color="#166534"/>
-          <stop offset="100%" stop-color="#15803d"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="600" fill="url(#pitch)"/>
-      <g opacity="0.14" fill="#bbf7d0">
-        <rect x="0" y="0" width="800" height="60"/>
-        <rect x="0" y="120" width="800" height="60"/>
-        <rect x="0" y="240" width="800" height="60"/>
-        <rect x="0" y="360" width="800" height="60"/>
-        <rect x="0" y="480" width="800" height="60"/>
-      </g>
-      <g stroke="#dcfce7" stroke-width="3" fill="none" opacity="0.35">
-        <rect x="40" y="30" width="720" height="540" rx="8"/>
-        <line x1="40" y1="300" x2="760" y2="300"/>
-        <circle cx="400" cy="300" r="85"/>
-        <circle cx="400" cy="300" r="4" fill="#dcfce7"/>
-        <rect x="240" y="30" width="320" height="100"/>
-        <rect x="240" y="470" width="320" height="100"/>
-      </g>
-    </svg>
-  `),
-  starwars: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <rect width="800" height="600" fill="#050814"/>
-      <radialGradient id="nebula" cx="70%" cy="30%" r="60%">
-        <stop offset="0%" stop-color="#1e3a8a" stop-opacity="0.45"/>
-        <stop offset="60%" stop-color="#311042" stop-opacity="0.25"/>
-        <stop offset="100%" stop-color="#050814" stop-opacity="0"/>
-      </radialGradient>
-      <rect width="800" height="600" fill="url(#nebula)"/>
-      <g fill="#ffffff" opacity="0.8">
-        <circle cx="90" cy="80" r="1.5"/><circle cx="210" cy="140" r="1"/><circle cx="340" cy="60" r="2"/>
-        <circle cx="510" cy="110" r="1.4"/><circle cx="680" cy="75" r="1.8"/><circle cx="740" cy="210" r="1.2"/>
-        <circle cx="130" cy="290" r="1.6"/><circle cx="280" cy="340" r="1"/><circle cx="460" cy="270" r="1.5"/>
-        <circle cx="620" cy="330" r="2"/><circle cx="160" cy="490" r="1.3"/><circle cx="390" cy="520" r="1.7"/>
-        <circle cx="570" cy="480" r="1.2"/><circle cx="710" cy="540" r="1.8"/>
-      </g>
-      <line x1="80" y1="530" x2="310" y2="300" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-      <line x1="720" y1="530" x2="490" y2="300" stroke="#f43f5e" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-    </svg>
-  `),
-  fortnite: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="storm" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#2e1065"/>
-          <stop offset="48%" stop-color="#6d28d9"/>
-          <stop offset="100%" stop-color="#0284c7"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="600" fill="url(#storm)"/>
-      <circle cx="620" cy="150" r="240" fill="none" stroke="#c084fc" stroke-width="18" opacity="0.22"/>
-      <circle cx="620" cy="150" r="150" fill="none" stroke="#38bdf8" stroke-width="10" opacity="0.28"/>
-      <polygon points="0,600 220,420 420,510 610,370 800,470 800,600" fill="#1e1b4b" opacity="0.55"/>
-    </svg>
-  `),
-  roblox: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <pattern id="studs" width="60" height="60" patternUnits="userSpaceOnUse">
-          <rect width="60" height="60" fill="#dc2626"/>
-          <circle cx="30" cy="30" r="15" fill="#ef4444" stroke="#991b1b" stroke-width="2"/>
-        </pattern>
-      </defs>
-      <rect width="800" height="600" fill="url(#studs)"/>
-      <rect width="800" height="600" fill="#0f172a" opacity="0.25"/>
-      <g transform="translate(620,130) rotate(-14)" opacity="0.28">
-        <rect x="-55" y="-55" width="110" height="110" rx="12" fill="none" stroke="#ffffff" stroke-width="24"/>
-      </g>
-    </svg>
-  `),
-  minecraft: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <rect width="800" height="360" fill="#38bdf8"/>
-      <rect x="90" y="70" width="130" height="36" fill="#ffffff" opacity="0.85"/>
-      <rect x="520" y="100" width="160" height="40" fill="#ffffff" opacity="0.8"/>
-      <rect y="360" width="800" height="48" fill="#16a34a"/>
-      <g fill="#15803d">
-        <rect x="0" y="392" width="40" height="24"/><rect x="80" y="392" width="40" height="32"/>
-        <rect x="200" y="392" width="40" height="20"/><rect x="360" y="392" width="40" height="28"/>
-        <rect x="520" y="392" width="40" height="24"/><rect x="680" y="392" width="40" height="32"/>
-      </g>
-      <rect y="408" width="800" height="192" fill="#78350f"/>
-      <g fill="#92400e" opacity="0.6">
-        <rect x="40" y="440" width="40" height="40"/><rect x="240" y="480" width="40" height="40"/>
-        <rect x="440" y="430" width="40" height="40"/><rect x="640" y="500" width="40" height="40"/>
-      </g>
-    </svg>
-  `),
-  rookie: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <linearGradient id="laNight" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#090d16"/>
-          <stop offset="65%" stop-color="#172554"/>
-          <stop offset="100%" stop-color="#0f172a"/>
-        </linearGradient>
-      </defs>
-      <rect width="800" height="600" fill="url(#laNight)"/>
-      <rect x="0" y="0" width="400" height="16" fill="#2563eb" opacity="0.75"/>
-      <rect x="400" y="0" width="400" height="16" fill="#dc2626" opacity="0.75"/>
-      <g fill="#020617" opacity="0.8">
-        <rect x="40" y="320" width="70" height="280"/><rect x="130" y="250" width="90" height="350"/>
-        <rect x="240" y="300" width="75" height="300"/><rect x="340" y="210" width="110" height="390"/>
-        <rect x="470" y="280" width="85" height="320"/><rect x="580" y="240" width="95" height="360"/>
-        <rect x="695" y="310" width="75" height="290"/>
-      </g>
-      <circle cx="650" cy="120" r="46" fill="#f59e0b" opacity="0.22"/>
-    </svg>
-  `),
-  watercolor: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <rect width="800" height="600" fill="#fdf8f5"/>
-      <circle cx="150" cy="140" r="220" fill="#fbcfe8" opacity="0.45"/>
-      <circle cx="640" cy="170" r="240" fill="#bae6fd" opacity="0.45"/>
-      <circle cx="420" cy="480" r="260" fill="#fde68a" opacity="0.42"/>
-      <circle cx="190" cy="460" r="190" fill="#ddd6fe" opacity="0.38"/>
-    </svg>
-  `),
-  sketchbook: svgScene(`
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice">
-      <defs>
-        <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-          <rect width="32" height="32" fill="#fffdf7"/>
-          <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#cbd5e1" stroke-width="1"/>
-        </pattern>
-      </defs>
-      <rect width="800" height="600" fill="url(#grid)"/>
-      <line x1="72" y1="0" x2="72" y2="600" stroke="#fca5a5" stroke-width="2"/>
-    </svg>
-  `),
-};
-
 const THEME_CATEGORIES = [
   { id: 'classic', label: 'Classic' },
   { id: 'gradients', label: 'Gradients' },
   { id: 'luxurious', label: 'Luxurious' },
   { id: 'artistic', label: 'Watercolor & Drawn' },
   { id: 'worlds', label: 'Themed Worlds' },
+  { id: 'seasonal', label: 'Seasonal' },
 ];
 
 const THEME_PRESETS = [
@@ -224,8 +82,9 @@ const THEME_PRESETS = [
   { id: 'red-velvet', category: 'classic', name: 'Red Velvet', primary: '#5A1822', accent: '#8A2635', bg: '#F8F1EE', surface: '#F0E3DE', card: '#FCF8F6', border: '#DFC7C1', dark: false },
   { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#E0578A', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
   { id: 'crisp-light', category: 'classic', name: 'Crisp Light', primary: '#1E293B', accent: '#3B82F6', bg: '#F8FAFC', surface: '#F1F5F9', card: '#FFFFFF', border: '#E2E8F0', dark: false },
-  { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#5D8252', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
+  { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#4D7043', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
   { id: 'nordic-slate', category: 'classic', name: 'Nordic Slate', primary: '#263849', accent: '#456685', bg: '#EEF2F5', surface: '#E1E8EE', card: '#F9FBFD', border: '#C7D3DF', dark: false },
+  { id: 'high-contrast', category: 'classic', name: 'High Contrast', primary: '#0B1F4D', accent: '#1D4ED8', bg: '#FFFFFF', surface: '#F1F5F9', card: '#FFFFFF', border: '#64748B', dark: false },
   { id: 'midnight-dark', category: 'classic', name: 'Midnight Dark', primary: '#1E293B', accent: '#4ADE80', bg: '#0F172A', surface: '#1E293B', card: '#162032', border: '#334155', dark: true },
 
   {
@@ -341,7 +200,7 @@ const THEME_PRESETS = [
     primary: '#5B3A63',
     accent: '#D96B8A',
     bg: '#FDF8F5',
-    bgCss: WORLD_SCENES.watercolor,
+    scene: 'watercolor',
     surface: 'rgba(255, 250, 248, 0.86)',
     card: 'rgba(255, 255, 255, 0.94)',
     border: '#E9D5E6',
@@ -355,7 +214,7 @@ const THEME_PRESETS = [
     primary: '#1E293B',
     accent: '#E11D48',
     bg: '#FFFDF7',
-    bgCss: WORLD_SCENES.sketchbook,
+    scene: 'sketchbook',
     surface: 'rgba(255, 253, 247, 0.9)',
     card: '#FFFFFF',
     border: '#94A3B8',
@@ -371,7 +230,7 @@ const THEME_PRESETS = [
     primary: '#14532D',
     accent: '#16A34A',
     bg: '#14532D',
-    bgCss: WORLD_SCENES.soccer,
+    scene: 'soccer',
     surface: 'rgba(240, 253, 244, 0.9)',
     card: 'rgba(255, 255, 255, 0.96)',
     border: '#86EFAC',
@@ -384,7 +243,7 @@ const THEME_PRESETS = [
     primary: '#0F172A',
     accent: '#38BDF8',
     bg: '#050814',
-    bgCss: WORLD_SCENES.starwars,
+    scene: 'starwars',
     surface: 'rgba(15, 23, 42, 0.88)',
     card: 'rgba(22, 33, 58, 0.94)',
     border: '#1E3A8A',
@@ -395,9 +254,9 @@ const THEME_PRESETS = [
     category: 'worlds',
     name: 'Fortnite Storm',
     primary: '#4C1D95',
-    accent: '#0284C7',
+    accent: '#0369A1',
     bg: '#2E1065',
-    bgCss: WORLD_SCENES.fortnite,
+    scene: 'fortnite',
     surface: 'rgba(30, 27, 75, 0.88)',
     card: 'rgba(46, 16, 101, 0.92)',
     border: '#7C3AED',
@@ -410,7 +269,7 @@ const THEME_PRESETS = [
     primary: '#991B1B',
     accent: '#DC2626',
     bg: '#B91C1C',
-    bgCss: WORLD_SCENES.roblox,
+    scene: 'roblox',
     surface: 'rgba(254, 242, 242, 0.92)',
     card: 'rgba(255, 255, 255, 0.97)',
     border: '#FCA5A5',
@@ -424,7 +283,7 @@ const THEME_PRESETS = [
     primary: '#15803D',
     accent: '#78350F',
     bg: '#38BDF8',
-    bgCss: WORLD_SCENES.minecraft,
+    scene: 'minecraft',
     surface: 'rgba(240, 253, 244, 0.92)',
     card: 'rgba(255, 255, 255, 0.97)',
     border: '#4ADE80',
@@ -438,11 +297,38 @@ const THEME_PRESETS = [
     primary: '#1E3A8A',
     accent: '#DC2626',
     bg: '#090D16',
-    bgCss: WORLD_SCENES.rookie,
+    scene: 'rookie',
     surface: 'rgba(15, 23, 42, 0.9)',
     card: 'rgba(23, 37, 84, 0.92)',
     border: '#2563EB',
     dark: true,
+  },
+
+  {
+    id: 'seasonal-christmas',
+    category: 'seasonal',
+    name: 'Christmas Eve',
+    primary: '#0B3D2C',
+    accent: '#F87171',
+    bg: '#052E1F',
+    scene: 'christmas',
+    surface: 'rgba(6, 46, 31, 0.86)',
+    card: 'rgba(10, 64, 44, 0.93)',
+    border: '#1F6B4A',
+    dark: true,
+  },
+  {
+    id: 'seasonal-confetti',
+    category: 'seasonal',
+    name: 'Birthday Confetti',
+    primary: '#9D174D',
+    accent: '#DB2777',
+    bg: '#FFF1F2',
+    scene: 'confetti',
+    surface: 'rgba(255, 255, 255, 0.82)',
+    card: 'rgba(255, 255, 255, 0.95)',
+    border: '#F5C2D7',
+    dark: false,
   },
 ];
 
@@ -469,6 +355,7 @@ const DEFAULT_THEME_CONFIG = {
   accent: '#3B5E4D',
   bg: '#F6F2EB',
   bgCss: '',
+  scene: '',
   surface: '#EFE8DC',
   card: '#FAF7F2',
   border: '#D9CFC1',
@@ -597,7 +484,14 @@ function DraggableSlider({ label, value, min, max, unit = '', onChange }) {
 function loadSavedTheme() {
   try {
     const raw = localStorage.getItem('velvet_theme_v1');
-    return raw ? { ...DEFAULT_THEME_CONFIG, ...JSON.parse(raw) } : DEFAULT_THEME_CONFIG;
+    if (!raw) return DEFAULT_THEME_CONFIG;
+    const saved = { ...DEFAULT_THEME_CONFIG, ...JSON.parse(raw) };
+    // Older saves embedded the (landscape-only) artwork itself; switch to the live scene.
+    if (!saved.scene && String(saved.bgCss).startsWith('url("data:image/svg+xml')) {
+      saved.scene = THEME_PRESETS.find((t) => t.id === saved.presetId)?.scene || '';
+      saved.bgCss = '';
+    }
+    return saved;
   } catch {
     return DEFAULT_THEME_CONFIG;
   }
@@ -637,6 +531,19 @@ function compressWallpaper(file) {
     };
     img.src = objectUrl;
   });
+}
+
+// Pick white or near-black text, whichever is easier to read on this background colour.
+function readableOn(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return '#FFFFFF';
+  const lin = (i) => {
+    const v = parseInt(m[1].slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const L = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
+  // #111827 has relative luminance ~0.0092, so its contrast is (L + 0.05) / 0.0592.
+  return 1.05 / (L + 0.05) >= (L + 0.05) / 0.0592 ? '#FFFFFF' : '#111827';
 }
 
 function getDomain(url) {
@@ -1274,7 +1181,7 @@ const GiftColumn = memo(function GiftColumn({
             <span
               style={
                 headerHighlighted
-                  ? { backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }
+                  ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }
                   : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-muted)', borderColor: 'var(--vw-border)' }
               }
               className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-transparent"
@@ -1911,7 +1818,7 @@ const GiftColumn = memo(function GiftColumn({
                                       canTake
                                         ? {
                                             backgroundColor: 'var(--vw-accent)',
-                                            color: '#FFFFFF',
+                                            color: 'var(--vw-on-accent)',
                                             borderRadius: 'var(--vw-r-btn)',
                                           }
                                         : {
@@ -2149,6 +2056,14 @@ export default function App() {
     }
   }, [theme]);
 
+  const [portrait, setPortrait] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-aspect-ratio: 1/1)');
+    const onChange = () => setPortrait(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
   const themeVars = useMemo(() => {
     const fontObj = FONT_MAP[theme.font] || FONT_OPTIONS[0];
     const radiusObj = RADIUS_MAP[theme.radius] || RADIUS_OPTIONS[0];
@@ -2158,6 +2073,7 @@ export default function App() {
       '--vw-bg': theme.bg,
       '--vw-surface': theme.surface,
       '--vw-card': theme.card,
+      '--vw-on-accent': readableOn(theme.accent),
       '--vw-border': theme.border,
       '--vw-text': theme.dark ? '#F8FAFC' : '#2C221E',
       '--vw-muted': theme.dark ? '#94A3B8' : '#6B5B51',
@@ -2168,13 +2084,13 @@ export default function App() {
       '--vw-r-btn': radiusObj.btn,
       fontFamily: fontObj.family,
       backgroundColor: theme.bg,
-      backgroundImage: theme.bgCss || 'none',
+      backgroundImage: theme.scene ? sceneUrl(theme.scene, portrait) : theme.bgCss || 'none',
       backgroundSize: 'cover',
       backgroundPosition: 'center',
       backgroundAttachment: 'fixed',
       color: theme.dark ? '#F8FAFC' : '#2C221E',
     };
-  }, [theme]);
+  }, [theme, portrait]);
 
   const applyPreset = useCallback((preset) => {
     setTheme((prev) => ({
@@ -2184,6 +2100,7 @@ export default function App() {
       accent: preset.accent,
       bg: preset.bg,
       bgCss: preset.bgCss || '',
+      scene: preset.scene || '',
       surface: preset.surface,
       card: preset.card,
       border: preset.border,
@@ -3148,7 +3065,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleSignOut}
-              style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
               className="text-xs px-2.5 py-1.5 rounded-lg cursor-pointer"
             >
               Sign Out
@@ -3358,8 +3275,8 @@ export default function App() {
                     setKidName('');
                     setShowKidModal(true);
                   }}
-                  style={{ backgroundColor: 'var(--vw-accent)' }}
-                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl text-white font-medium hover:opacity-90 transition cursor-pointer"
+                  style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
+                  className="inline-flex items-center gap-1 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl font-medium hover:opacity-90 transition cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Add Kid</span>
@@ -3383,8 +3300,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowThemeDrawer(true)}
-              style={{ backgroundColor: 'var(--vw-accent)' }}
-              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl text-white font-medium hover:opacity-90 transition cursor-pointer"
+              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
+              className="inline-flex items-center gap-1.5 text-xs px-2.5 sm:px-3 py-1.5 rounded-xl font-medium hover:opacity-90 transition cursor-pointer"
             >
               <Palette className="w-3.5 h-3.5" />
               <span>Theme</span>
@@ -3416,7 +3333,7 @@ export default function App() {
 
       {!dismissedNotice && birthdayNudges.length > 0 && (
         <div
-          style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+          style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
           className="px-4 py-2 text-xs relative z-10 shadow-xs"
         >
           <div className="max-w-7xl mx-auto flex items-start justify-between gap-2">
@@ -3435,7 +3352,7 @@ export default function App() {
                     className="w-full flex items-center gap-2 bg-black/20 hover:bg-black/30 px-3 py-1.5 rounded-xl text-left cursor-pointer"
                   >
                     {entry.info.isToday ? (
-                      <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                      <Sparkles className="w-4 h-4 shrink-0" />
                     ) : (
                       <Cake className="w-4 h-4 shrink-0" />
                     )}
@@ -3443,7 +3360,7 @@ export default function App() {
                       <span className="block font-semibold">
                         {entry.member.name}'s birthday {when}
                       </span>
-                      <span className="block text-white/85">
+                      <span className="block opacity-90">
                         {entry.hasMyGift
                           ? "You've got something sorted ✓"
                           : entry.info.isToday
@@ -3480,7 +3397,7 @@ export default function App() {
                 onClick={() => scrollToColumn(myColumnIdx)}
                 style={{
                   backgroundColor: 'var(--vw-accent)',
-                  color: '#FFFFFF',
+                  color: 'var(--vw-on-accent)',
                 }}
                 className="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
               >
@@ -3975,7 +3892,7 @@ export default function App() {
                         onClick={() => applyPreset(preset)}
                         style={{
                           backgroundColor: preset.bg,
-                          backgroundImage: preset.bgCss || 'none',
+                          backgroundImage: preset.scene ? sceneUrl(preset.scene, false) : preset.bgCss || 'none',
                           backgroundSize: 'cover',
                           backgroundPosition: 'center',
                           borderColor: selected ? preset.accent : preset.border,
@@ -4073,6 +3990,7 @@ export default function App() {
                             ...prev,
                             presetId: 'custom',
                             bgCss: item.key === 'bg' ? '' : prev.bgCss,
+                            scene: item.key === 'bg' ? '' : prev.scene,
                             [item.key]: e.target.value,
                           }))
                         }
@@ -4252,7 +4170,7 @@ export default function App() {
                   <button
                     type="submit"
                     disabled={modalSubmitting}
-                    style={{ backgroundColor: 'var(--vw-accent)', color: '#FFFFFF' }}
+                    style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
                     className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-medium cursor-pointer"
                   >
                     {modalSubmitting
