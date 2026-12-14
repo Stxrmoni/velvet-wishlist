@@ -16,3 +16,9 @@ html:has(.vw-easy) {
 .vw-easy a {
   min-height: 2rem;
 }
+
+/* Slim scrollbars that follow the theme instead of showing a white track. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent;
+}

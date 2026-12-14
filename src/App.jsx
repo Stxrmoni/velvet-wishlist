@@ -69,10 +69,10 @@ const SHARE_OPTIONS = [
 const MAX_MOST_WANTED = 3;
 
 const SORT_OPTIONS = [
-  { id: 'newest', label: 'Newest First' },
-  { id: 'oldest', label: 'Oldest First' },
-  { id: 'price-asc', label: 'Price: Low → High' },
-  { id: 'price-desc', label: 'Price: High → Low' },
+  { id: 'newest', label: 'Newest First', short: 'Newest' },
+  { id: 'oldest', label: 'Oldest First', short: 'Oldest' },
+  { id: 'price-asc', label: 'Price: Low → High', short: 'Price ↑' },
+  { id: 'price-desc', label: 'Price: High → Low', short: 'Price ↓' },
 ];
 
 const THEME_CATEGORIES = [
@@ -1442,6 +1442,11 @@ const GiftColumn = memo(function GiftColumn({
 
   const [editingItemId, setEditingItemId] = useState('');
   const [photo, setPhoto] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const addFormRef = useRef(null);
+  useEffect(() => {
+    if (adding) addFormRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [adding]);
   const [editPhoto, setEditPhoto] = useState(null);
   const [editPhotoRemoved, setEditPhotoRemoved] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -1634,6 +1639,7 @@ const GiftColumn = memo(function GiftColumn({
         photo,
       });
       setPhoto(null);
+      setAdding(false);
       setTitle('');
       setLink('');
       setNotes('');
@@ -1770,14 +1776,18 @@ const GiftColumn = memo(function GiftColumn({
                   ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
                   : { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
               }
-              className={`items-center gap-1 px-2 py-0.5 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
+              className={`relative items-center gap-1 px-2 py-1 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
             >
               <ArrowUpDown className="w-3 h-3 opacity-80" />
+              <span className="text-[11px] font-medium leading-none">
+                {(SORT_OPTIONS.find((o) => o.id === sortBy) || SORT_OPTIONS[0]).short}
+              </span>
+              {/* Real select laid invisibly over the label: 16px so iOS doesn't zoom, but it looks small. */}
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 aria-label="Sort gifts"
-                className="bg-transparent text-base sm:text-[11px] font-medium focus:outline-none cursor-pointer"
+                className="absolute inset-0 w-full h-full opacity-0 text-base cursor-pointer"
               >
                 {SORT_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id} className="bg-neutral-900 text-white">
@@ -1837,6 +1847,7 @@ const GiftColumn = memo(function GiftColumn({
         )}
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
       <ColumnProfile member={member} canEdit={isOwnList || isManagerOfKid} onSave={onSaveProfile} />
 
       {isSpoilerProtectedForMe && (
@@ -1847,11 +1858,11 @@ const GiftColumn = memo(function GiftColumn({
             color: 'var(--vw-text)',
             borderRadius: 'var(--vw-r-inner)',
           }}
-          className="mx-3 mt-3 px-3 py-2 border text-xs flex items-start gap-2"
+          className="mx-3 mt-2 px-2.5 py-1.5 border text-[11px] flex items-center gap-1.5"
         >
-          <EyeOff style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0 mt-0.5" />
+          <EyeOff style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5 shrink-0" />
           <span>
-            <strong>Spoiler Shield Active:</strong> Claimed shares and secret ideas are hidden from you.
+            <strong>Spoiler shield on</strong> · claims and secret ideas are hidden from you
           </span>
         </div>
       )}
@@ -1870,7 +1881,7 @@ const GiftColumn = memo(function GiftColumn({
         </div>
       )}
 
-      <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
+      <div className="p-3 space-y-2.5">
         {visibleItems.length === 0 ? (
           <div
             style={{
@@ -2400,12 +2411,23 @@ const GiftColumn = memo(function GiftColumn({
         )}
       </div>
 
+      {adding && (
       <form
+        ref={addFormRef}
         onSubmit={handleSubmit}
         style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)' }}
         className="p-3 border-t space-y-2"
       >
         <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setAdding(false)}
+            aria-label="Close add form"
+            style={{ color: 'var(--vw-muted)' }}
+            className="order-2 p-1 -m-1 cursor-pointer"
+          >
+            <ChevronUp className="w-4 h-4" />
+          </button>
           <span style={{ color: 'var(--vw-text)' }} className="text-xs font-semibold flex items-center gap-1.5">
             {isOwnList ? (
               <>
@@ -2538,6 +2560,27 @@ const GiftColumn = memo(function GiftColumn({
           </span>
         </button>
       </form>
+      )}
+      </div>
+
+      {!adding && (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+          className="shrink-0 w-full px-4 py-3 border-t text-sm font-semibold flex items-center justify-between cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            {isOwnList || (isKid && isManagerOfKid) ? (
+              <Plus style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
+            ) : (
+              <Lock style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
+            )}
+            {isOwnList ? 'Add to my wishlist' : isKid && isManagerOfKid ? `Add to ${member.name}'s list` : 'Log a secret gift'}
+          </span>
+          <ChevronDown className="w-4 h-4 opacity-60" />
+        </button>
+      )}
 
       {!isOwnList && (
         <ColumnChat
@@ -2646,8 +2689,20 @@ export default function App() {
       backgroundPosition: 'center',
       backgroundAttachment: 'fixed',
       color: theme.dark ? '#F8FAFC' : '#2C221E',
+      colorScheme: theme.dark ? 'dark' : 'light',
     };
   }, [theme, portrait]);
+
+  // Paint the page itself in the theme too, so pull-to-bounce on iPhone, the status bar
+  // and scrollbars never flash white.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.backgroundColor = theme.bg;
+    root.style.colorScheme = theme.dark ? 'dark' : 'light';
+    document.body.style.backgroundColor = theme.bg;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', theme.bg);
+  }, [theme.bg, theme.dark]);
 
   const applyPreset = useCallback((preset) => {
     setTheme((prev) => ({
