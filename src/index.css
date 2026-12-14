@@ -25,3 +25,21 @@ html:has(.vw-easy) {
 
 /* The app is exactly one screen tall (header + tabs + lists), so the page itself never
    scrolls or bounces on iPhone; only the lists inside it do. */
+
+/* Small text buttons: a bigger invisible tap area (about 44px) without changing the layout. */
+.hit {
+  position: relative;
+}
+.hit::after {
+  content: '';
+  position: absolute;
+  inset: -12px -10px;
+}
+.hit-tight {
+  position: relative;
+}
+.hit-tight::after {
+  content: '';
+  position: absolute;
+  inset: -10px -3px;
+}

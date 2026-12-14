@@ -399,6 +399,47 @@ function WishlistIcon({ className = 'w-6 h-6' }) {
   );
 }
 
+const DAYS_IN_MONTH = { Jan: 31, Feb: 29, Mar: 31, Apr: 30, May: 31, Jun: 30, Jul: 31, Aug: 31, Sep: 30, Oct: 31, Nov: 30, Dec: 31 };
+
+// Month + day pickers that start empty (so nobody ends up with a made-up birthday) and
+// only offer days that exist in the chosen month.
+function BirthdayPicker({ month, day, onMonth, onDay, pad = 'py-2.5' }) {
+  const max = DAYS_IN_MONTH[month] || 31;
+  const style = { backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' };
+  const cls = `px-2.5 ${pad} rounded-xl border text-base sm:text-sm focus:outline-none`;
+  return (
+    <div className="grid grid-cols-2 gap-1.5">
+      <select
+        value={month}
+        aria-label="Birthday month"
+        onChange={(e) => {
+          onMonth(e.target.value);
+          if (day && Number(day) > (DAYS_IN_MONTH[e.target.value] || 31)) onDay('');
+        }}
+        style={{ ...style, color: month ? 'var(--vw-text)' : 'var(--vw-muted)' }}
+        className={cls}
+      >
+        <option value="">Month</option>
+        {MONTHS.map((m) => (
+          <option key={m} value={m}>{m}</option>
+        ))}
+      </select>
+      <select
+        value={day}
+        aria-label="Birthday day"
+        onChange={(e) => onDay(e.target.value)}
+        style={{ ...style, color: day ? 'var(--vw-text)' : 'var(--vw-muted)' }}
+        className={cls}
+      >
+        <option value="">Day</option>
+        {Array.from({ length: max }, (_, i) => String(i + 1)).map((d) => (
+          <option key={d} value={d}>{d}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 function getBirthdayCountdown(birthdayStr) {
   if (!birthdayStr || typeof birthdayStr !== 'string') return null;
   const parts = birthdayStr.trim().split(/\s+/);
@@ -407,6 +448,7 @@ function getBirthdayCountdown(birthdayStr) {
   const day = parseInt(parts[1], 10);
   if (monthIdx === undefined || !Number.isFinite(day)) return null;
 
+  if (day < 1 || day > (DAYS_IN_MONTH[Object.keys(DAYS_IN_MONTH)[monthIdx]] || 31)) return null;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   let nextBday = new Date(now.getFullYear(), monthIdx, day);
@@ -658,7 +700,9 @@ function compressImage(file, maxDim = 1000, quality = 0.8) {
 // The picture to show for a gift: an uploaded photo wins over a scraped link image.
 function itemImage(item, thumb = '200x200') {
   if (item?.photo) return pb.files.getURL(item, item.photo, { thumb });
-  return item?.imageUrl || '';
+  // Only ever load real web pictures (never javascript: or data: values someone saved).
+  const u = item?.imageUrl;
+  return typeof u === 'string' && u.length < 2000 && /^https?:\/\//i.test(u) ? u : '';
 }
 
 // PocketBase takes multipart for file uploads; JSON values travel as strings.
@@ -936,7 +980,7 @@ function AddFromSiteSheet({ onClose }) {
               Some shops stop the app from reading their pages. This one-tap button reads the page you're looking at in your own browser, then brings the name, price and picture back here.
             </p>
           </div>
-          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="text-sm cursor-pointer shrink-0">
+          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="hit text-sm cursor-pointer shrink-0">
             Close
           </button>
         </div>
@@ -1123,7 +1167,7 @@ function ShoppingListSheet({ items, columns, me, onClose, onOpenList, onBought, 
                 : `${toBuy.length} to buy${total > 0 ? ` · about ${formatMoney(total)}` : ''}${noPrice > 0 && total > 0 ? ` + ${noPrice} with no price` : ''}`}
             </p>
           </div>
-          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="text-sm min-h-9 px-1 cursor-pointer shrink-0">
+          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="hit text-sm min-h-9 px-1 cursor-pointer shrink-0">
             Close
           </button>
         </div>
@@ -1261,7 +1305,7 @@ function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
             <Gift className="w-4 h-4" />
             <h3 className="font-semibold text-base">{round ? round.name : 'Secret Santa'}</h3>
           </div>
-          <button type="button" onClick={onClose} className="text-sm text-white/85 hover:text-white cursor-pointer px-1">
+          <button type="button" onClick={onClose} className="hit text-sm text-white/85 hover:text-white cursor-pointer px-1">
             Close
           </button>
         </div>
@@ -1324,7 +1368,7 @@ function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
                     type="button"
                     onClick={doDelete}
                     disabled={busy}
-                    className="text-xs font-medium text-rose-600 underline disabled:opacity-50 cursor-pointer shrink-0"
+                    className="hit text-xs font-medium text-rose-600 underline disabled:opacity-50 cursor-pointer shrink-0"
                   >
                     Delete round
                   </button>
@@ -1451,7 +1495,7 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
         type="button"
         aria-expanded={open}
         onClick={() => (has || editing ? setOpen((o) => !o) : startEdit())}
-        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="hit w-full flex items-center justify-between gap-2 text-left cursor-pointer"
       >
         <span className="flex items-center gap-1.5 font-medium">
           <Shirt style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
@@ -2159,7 +2203,7 @@ const GiftColumn = memo(function GiftColumn({
                   ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
                   : { color: 'var(--vw-muted)' }
               }
-              className={`relative items-center gap-1 px-2 py-1 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
+              className={`relative items-center gap-1.5 px-3 py-2.5 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
             >
               <ArrowUpDown className="w-3 h-3 opacity-80" />
               <span className="text-[11px] font-medium leading-none">
@@ -2203,7 +2247,7 @@ const GiftColumn = memo(function GiftColumn({
                     type="button"
                     disabled={busyItemId === 'bulk'}
                     onClick={handleBulkDelete}
-                    className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                    className="hit-tight px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
                   >
                     {busyItemId === 'bulk' ? 'Deleting...' : `Confirm Delete (${selectedIds.length})`}
                   </button>
@@ -2815,7 +2859,7 @@ const GiftColumn = memo(function GiftColumn({
                                   onClick={() => setSplitOpenId((cur) => (cur === item.id ? '' : item.id))}
                                   aria-expanded={splitOpenId === item.id}
                                   style={{ color: 'var(--vw-muted)' }}
-                                  className="text-xs underline underline-offset-2 cursor-pointer shrink-0"
+                                  className="hit text-xs underline underline-offset-2 cursor-pointer shrink-0"
                                 >
                                   {summary.availableDenoms.includes(1) ? 'Split it' : 'Take a share'}
                                 </button>
@@ -3275,8 +3319,8 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [userName, setUserName] = useState('');
-  const [birthMonth, setBirthMonth] = useState('Oct');
-  const [birthDay, setBirthDay] = useState('14');
+  const [birthMonth, setBirthMonth] = useState('');
+  const [birthDay, setBirthDay] = useState('');
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
@@ -3290,8 +3334,8 @@ export default function App() {
   // Kid Accounts & Board Managers state
   const [showKidModal, setShowKidModal] = useState(false);
   const [kidName, setKidName] = useState('');
-  const [kidBirthMonth, setKidBirthMonth] = useState('May');
-  const [kidBirthDay, setKidBirthDay] = useState('01');
+  const [kidBirthMonth, setKidBirthMonth] = useState('');
+  const [kidBirthDay, setKidBirthDay] = useState('');
   const [kidError, setKidError] = useState('');
   const [kidParentIds, setKidParentIds] = useState([]);
   const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState('');
@@ -3857,6 +3901,11 @@ export default function App() {
           setAuthSubmitting(false);
           return;
         }
+        if (!birthMonth || !birthDay) {
+          setAuthError('Please choose your birthday. It lets your family remember it.');
+          setAuthSubmitting(false);
+          return;
+        }
         if (password.length < 8) {
           setAuthError('Password must be at least 8 characters.');
           setAuthSubmitting(false);
@@ -3987,6 +4036,10 @@ export default function App() {
       setKidError("Enter the child's name.");
       return;
     }
+    if (!kidBirthMonth || !kidBirthDay) {
+      setKidError("Choose the child's birthday.");
+      return;
+    }
 
     setKidError('');
     setKidSubmitting(true);
@@ -4009,6 +4062,8 @@ export default function App() {
       );
       setBoards((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
       setKidName('');
+      setKidBirthMonth('');
+      setKidBirthDay('');
       setKidError('');
       setKidParentIds([]);
       setShowKidModal(false);
@@ -4434,36 +4489,7 @@ export default function App() {
                     <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
                       Your Birthday *
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <select
-                        value={birthMonth}
-                        onChange={(e) => setBirthMonth(e.target.value)}
-                        style={{
-                          backgroundColor: 'var(--vw-input)',
-                          borderColor: 'var(--vw-border)',
-                          color: 'var(--vw-text)',
-                        }}
-                        className="px-2.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
-                      >
-                        {MONTHS.map((m) => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
-                      <select
-                        value={birthDay}
-                        onChange={(e) => setBirthDay(e.target.value)}
-                        style={{
-                          backgroundColor: 'var(--vw-input)',
-                          borderColor: 'var(--vw-border)',
-                          color: 'var(--vw-text)',
-                        }}
-                        className="px-2.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
-                      >
-                        {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
-                          <option key={d} value={d}>{d}</option>
-                        ))}
-                      </select>
-                    </div>
+                    <BirthdayPicker month={birthMonth} day={birthDay} onMonth={setBirthMonth} onDay={setBirthDay} />
                   </div>
                 </div>
               )}
@@ -5010,7 +5036,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowKidModal(false)}
-                className="text-xs text-white/80 hover:text-white cursor-pointer"
+                className="hit text-xs text-white/80 hover:text-white cursor-pointer"
               >
                 Close
               </button>
@@ -5040,36 +5066,7 @@ export default function App() {
                   <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1">
                     Child's Birthday *
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={kidBirthMonth}
-                      onChange={(e) => setKidBirthMonth(e.target.value)}
-                      style={{
-                        backgroundColor: 'var(--vw-input)',
-                        borderColor: 'var(--vw-border)',
-                        color: 'var(--vw-text)',
-                      }}
-                      className="px-2.5 py-2 rounded-xl border text-base sm:text-sm"
-                    >
-                      {MONTHS.map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={kidBirthDay}
-                      onChange={(e) => setKidBirthDay(e.target.value)}
-                      style={{
-                        backgroundColor: 'var(--vw-input)',
-                        borderColor: 'var(--vw-border)',
-                        color: 'var(--vw-text)',
-                      }}
-                      className="px-2.5 py-2 rounded-xl border text-base sm:text-sm"
-                    >
-                      {Array.from({ length: 31 }, (_, i) => String(i + 1)).map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
-                  </div>
+                  <BirthdayPicker month={kidBirthMonth} day={kidBirthDay} onMonth={setKidBirthMonth} onDay={setKidBirthDay} pad="py-2" />
                 </div>
 
                 {boardMembers.length > 1 && (
@@ -5128,7 +5125,7 @@ export default function App() {
                             type="button"
                             disabled={managerBusy}
                             onClick={() => handleRemoveKidAccount(kid.id)}
-                            className="text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
+                            className="hit-tight text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
                           >
                             Remove
                           </button>
@@ -5210,7 +5207,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowManagersModal(false)}
-                className="text-xs text-white/80 hover:text-white cursor-pointer"
+                className="hit text-xs text-white/80 hover:text-white cursor-pointer"
               >
                 Close
               </button>
@@ -5250,14 +5247,14 @@ export default function App() {
                               type="button"
                               disabled={managerBusy}
                               onClick={() => handleRemoveMember(member.id)}
-                              className="px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                              className="hit-tight px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
                             >
                               Confirm remove
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmRemoveMemberId('')}
-                              className="text-[11px] opacity-75 hover:underline cursor-pointer"
+                              className="hit-tight text-[11px] opacity-75 hover:underline cursor-pointer"
                             >
                               Cancel
                             </button>
@@ -5267,7 +5264,7 @@ export default function App() {
                             type="button"
                             disabled={managerBusy}
                             onClick={() => setConfirmRemoveMemberId(member.id)}
-                            className="text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
+                            className="hit-tight text-rose-600 hover:underline text-[11px] font-medium cursor-pointer"
                           >
                             Remove
                           </button>
@@ -5287,7 +5284,7 @@ export default function App() {
                                   borderColor: 'var(--vw-border)',
                                 }
                           }
-                          className="px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
+                          className="hit-tight px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer"
                         >
                           {isMgr ? 'Manager' : 'Make Manager'}
                         </button>
@@ -5618,7 +5615,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowBoardModal(false)}
-                className="text-xs text-white/80 hover:text-white cursor-pointer"
+                className="hit text-xs text-white/80 hover:text-white cursor-pointer"
               >
                 Close
               </button>
