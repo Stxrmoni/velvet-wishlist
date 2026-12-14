@@ -1,5 +1,19 @@
-import os, re, time, json, html, urllib.parse, urllib.request
+"""Velvet Wishlist price bot.
+
+Every POLL_INTERVAL_SECONDS it looks at each gift that has a link, reads the product page
+the way an ordinary request sees it, and keeps price / was-price / picture up to date.
+
+It does not try to get past bot protection. If a shop shows a challenge, captcha or error
+page, the gift is marked "blocked", the price is left exactly as it was, and that shop is
+left alone for a while. Those gifts can be priced by hand, or added with the "Add from any
+site" button in the app, which reads the page in your own browser.
+
+Run `python3 bot.py --check <url or saved .html file>` to see what it would read.
+"""
+import os, sys, time, json, random, urllib.parse, urllib.request, urllib.error
 from datetime import datetime, timezone
+
+import pricing
 
 PB_URL = os.environ.get("PB_URL", "http://127.0.0.1:8090").rstrip("/")
 PB_ADMIN_EMAIL = os.environ.get("PB_ADMIN_EMAIL", "")
@@ -9,11 +23,20 @@ MAX_REASONABLE_PRICE = float(os.environ.get("MAX_REASONABLE_PRICE", "1500.0"))
 MIN_REASONABLE_PRICE = float(os.environ.get("MIN_REASONABLE_PRICE", "0.50"))
 MAX_PRICE_MULTIPLIER = float(os.environ.get("MAX_PRICE_MULTIPLIER", "3.0"))
 MIN_PRICE_MULTIPLIER = float(os.environ.get("MIN_PRICE_MULTIPLIER", "0.25"))
+BLOCK_BACKOFF_SECONDS = int(os.environ.get("BLOCK_BACKOFF_SECONDS", str(24 * 3600)))
+PAUSE_BETWEEN_PAGES = (3.0, 8.0)  # seconds, so we're never a burst of requests
 
-USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+USER_AGENT = os.environ.get(
+    "BOT_USER_AGENT",
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+)
+
+_blocked_until = {}  # host -> epoch seconds
+
 
 def log(msg):
     print(f"[{datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
+
 
 def http_json(method, path, payload=None, token=None):
     headers = {"Content-Type": "application/json"}
@@ -24,6 +47,7 @@ def http_json(method, path, payload=None, token=None):
     with urllib.request.urlopen(req, timeout=20) as resp:
         raw = resp.read().decode("utf-8")
         return json.loads(raw) if raw else {}
+
 
 def authenticate_pocketbase():
     if not PB_ADMIN_EMAIL or not PB_ADMIN_PASSWORD:
@@ -37,6 +61,7 @@ def authenticate_pocketbase():
             continue
     return None
 
+
 def fetch_all_items(token):
     items, page = [], 1
     while True:
@@ -48,7 +73,9 @@ def fetch_all_items(token):
         page += 1
     return items
 
-def fetch_page_html(url):
+
+def fetch_page(url):
+    """-> (status, html). Redirects (amzn.asia, a.co, bit.ly...) are followed."""
     req = urllib.request.Request(
         url,
         headers={
@@ -57,59 +84,16 @@ def fetch_page_html(url):
             "Accept-Language": "en-AU,en;q=0.9",
         },
     )
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        return resp.read(2_000_000).decode("utf-8", errors="ignore")
-
-def extract_image_url(page_html, base_url):
-    for pat in (
-        r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']',
-        r'<meta[^>]+name=["\']twitter:image["\'][^>]+content=["\']([^"\']+)["\']',
-        r'data-old-hires=["\'](https?://[^"\']+)["\']',
-        r'"hiRes"\s*:\s*"(https?://[^"]+)"',
-        r'"large"\s*:\s*"(https?://[^"]+)"',
-        r'<img[^>]+id=["\']landingImage["\'][^>]+src=["\'](https?://[^"\']+)["\']',
-    ):
-        m = re.search(pat, page_html, flags=re.IGNORECASE)
-        if m:
-            resolved = urllib.parse.urljoin(base_url, html.unescape(m.group(1)).strip())
-            if resolved.startswith(("http://", "https://")) and "transparent-pixel" not in resolved:
-                return resolved
-    return ""
-
-def extract_candidate_price(page_html):
-    # 1. Structured product price tags & Amazon main offscreen price
-    for pat in (
-        r'<meta[^>]+property=["\']product:price:amount["\'][^>]+content=["\']([^"\']+)["\']',
-        r'<span[^>]+class=["\'][^"\']*a-price[^"\']*["\'][^>]*>\s*<span[^>]+class=["\']a-offscreen["\'][^>]*>\s*(?:A\$|\$|US\$)?\s*([0-9]{1,4}(?:,[0-9]{3})*(?:\.[0-9]{1,2})?)',
-        r'"priceAmount"\s*:\s*([0-9]+(?:\.[0-9]{1,2})?)',
-        r'"price"\s*:\s*"?([0-9]+(?:\.[0-9]{1,2})?)"?',
-    ):
-        m = re.search(pat, page_html, flags=re.IGNORECASE)
-        if m:
-            try:
-                val = round(float(re.sub(r"[^0-9.]", "", m.group(1))), 2)
-                if MIN_REASONABLE_PRICE <= val <= MAX_REASONABLE_PRICE:
-                    return val
-            except ValueError:
-                pass
-
-    # 2. Fallback text scan that skips Afterpay / Zip / Pay-in-4 / shipping lines
-    text = html.unescape(re.sub(r"<script[\s\S]*?</script>|<style[\s\S]*?</style>|<[^>]+>", " ", page_html, flags=re.IGNORECASE))
-    text = re.sub(r"\s+", " ", text)
-    installment_words = ("afterpay", "zip", "klarna", "pay in 4", "/payment", "per week", "fortnight", "installment", "instalment", "off $")
-    for match in re.finditer(r"(?:A\$|\$|US\$)\s*([0-9]{1,4}(?:,[0-9]{3})*\.[0-9]{2})", text):
-        start, end = match.span()
-        context = text[max(0, start - 35):min(len(text), end + 45)].lower()
-        if any(w in context for w in installment_words):
-            continue
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status, resp.read(3_000_000).decode("utf-8", errors="ignore")
+    except urllib.error.HTTPError as err:
         try:
-            val = round(float(match.group(1).replace(",", "")), 2)
-            if MIN_REASONABLE_PRICE <= val <= MAX_REASONABLE_PRICE:
-                return val
-        except ValueError:
-            continue
-    return None
+            body = err.read(200_000).decode("utf-8", errors="ignore")
+        except Exception:
+            body = ""
+        return err.code, body
+
 
 def is_price_reasonable(new_price, existing_current):
     if new_price < MIN_REASONABLE_PRICE or new_price > MAX_REASONABLE_PRICE:
@@ -119,53 +103,112 @@ def is_price_reasonable(new_price, existing_current):
             return False, f"${new_price:.2f} too far from ${existing_current:.2f}"
     return True, "ok"
 
+
+def check_url(url):
+    """Read one page. -> (state, info) where state is ok / blocked / error."""
+    status, body = fetch_page(url)
+    state = pricing.classify(status, body)
+    if state != "ok":
+        return state, {}
+    return "ok", pricing.parse_page(body, url)
+
+
+def number(v):
+    return v if isinstance(v, (int, float)) and v > 0 else None
+
+
+def check_item(item, token):
+    item_id, title, link = item.get("id"), item.get("title", "Item"), (item.get("link") or "").strip()
+    host = urllib.parse.urlparse(link).netloc.lower()
+    now = time.time()
+    patch = {}
+
+    if _blocked_until.get(host, 0) > now:
+        return  # this shop blocked us recently: leave it (and the gift) alone
+
+    current_image = (item.get("imageUrl") or item.get("photo") or "").strip()
+    existing_current = number(item.get("currentPrice"))
+    existing_original = number(item.get("originalPrice"))
+
+    try:
+        state, info = check_url(link)
+    except Exception as err:
+        log(f"Skip '{title}': {err}")
+        return
+
+    if state == "blocked":
+        _blocked_until[host] = now + BLOCK_BACKOFF_SECONDS
+        patch["priceNote"] = "blocked"
+        log(f"'{title}': {host} blocked the request, leaving the price as it is and pausing that shop")
+    elif state == "error":
+        patch["priceNote"] = "error"
+        log(f"'{title}': page error")
+    else:
+        if not current_image and info.get("image"):
+            patch["imageUrl"] = info["image"]
+            log(f"Image found for '{title}'")
+        scraped, was = info.get("price"), info.get("original")
+        if scraped is None:
+            patch["priceNote"] = "unavailable" if info.get("unavailable") else "no-price"
+            log(f"'{title}': no price on the page ({patch['priceNote']})")
+        else:
+            patch["priceNote"] = "ok"
+            ok, reason = is_price_reasonable(scraped, existing_current)
+            if not ok:
+                patch["priceNote"] = "odd-price"
+                log(f"Blocked '{title}': {reason}")
+            else:
+                new_original = existing_original
+                if existing_current is None:
+                    patch["currentPrice"] = scraped
+                    new_original = scraped
+                    log(f"Initial price '{title}': ${scraped:.2f}")
+                elif scraped != existing_current:
+                    patch["currentPrice"] = scraped
+                    if scraped < existing_current:
+                        new_original = max(existing_original or 0, existing_current)
+                        log(f"Price drop '{title}': ${existing_current:.2f} -> ${scraped:.2f}")
+                    else:
+                        if existing_original is None or scraped > existing_original:
+                            new_original = scraped
+                        log(f"Price update '{title}': ${existing_current:.2f} -> ${scraped:.2f}")
+                # A was-price shown by the shop itself is a real discount worth showing.
+                if was and was > scraped and was <= scraped * MAX_PRICE_MULTIPLIER and (new_original is None or was > new_original):
+                    new_original = was
+                if new_original is not None and new_original != existing_original:
+                    patch["originalPrice"] = new_original
+
+    patch["priceCheckedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    try:
+        http_json("PATCH", f"/api/collections/items/records/{item_id}", patch, token=token)
+    except Exception as err:
+        log(f"Update failed '{title}': {err}")
+
+
 def process_cycle(token):
     items = fetch_all_items(token)
     log(f"Checking {len(items)} item(s)...")
     for item in items:
-        item_id, title, link = item.get("id"), item.get("title", "Item"), (item.get("link") or "").strip()
-        if not item_id or not link.startswith(("http://", "https://")):
+        link = (item.get("link") or "").strip()
+        if not item.get("id") or not link.startswith(("http://", "https://")):
             continue
-        # An uploaded photo wins over scraping an image from the product page.
-        current_image = (item.get("imageUrl") or item.get("photo") or "").strip()
-        existing_current = item.get("currentPrice") if isinstance(item.get("currentPrice"), (int, float)) and item.get("currentPrice") > 0 else None
-        existing_original = item.get("originalPrice") if isinstance(item.get("originalPrice"), (int, float)) and item.get("originalPrice") > 0 else None
-        try:
-            page_html = fetch_page_html(link)
-        except Exception as err:
-            log(f"Skip '{title}': {err}")
-            continue
-        patch = {}
-        if not current_image:
-            found_img = extract_image_url(page_html, link)
-            if found_img:
-                patch["imageUrl"] = found_img
-                log(f"Image found for '{title}'")
-        scraped_price = extract_candidate_price(page_html)
-        if scraped_price is not None:
-            ok, reason = is_price_reasonable(scraped_price, existing_current)
-            if not ok:
-                log(f"Blocked '{title}': {reason}")
-            elif existing_current is None:
-                patch["currentPrice"] = scraped_price
-                patch["originalPrice"] = scraped_price
-                log(f"Initial price '{title}': ${scraped_price:.2f}")
-            elif scraped_price != existing_current:
-                patch["currentPrice"] = scraped_price
-                if scraped_price < existing_current:
-                    patch["originalPrice"] = max(existing_original or 0, existing_current)
-                    log(f"Price drop '{title}': ${existing_current:.2f} -> ${scraped_price:.2f}")
-                else:
-                    if existing_original is None or scraped_price > existing_original:
-                        patch["originalPrice"] = scraped_price
-                    log(f"Price update '{title}': ${existing_current:.2f} -> ${scraped_price:.2f}")
-        if patch:
-            try:
-                http_json("PATCH", f"/api/collections/items/records/{item_id}", patch, token=token)
-            except Exception as err:
-                log(f"Update failed '{title}': {err}")
+        check_item(item, token)
+        time.sleep(random.uniform(*PAUSE_BETWEEN_PAGES))
+
+
+def cli_check(target):
+    if os.path.isfile(target):
+        body, url = open(target, encoding="utf-8", errors="ignore").read(), "https://saved.example/"
+        state, info = pricing.classify(200, body), pricing.parse_page(body, url)
+    else:
+        state, info = check_url(target)
+    print(json.dumps({"state": state, **info}, indent=2))
+
 
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == "--check":
+        cli_check(sys.argv[2])
+        return
     log("Bot started.")
     while True:
         try:
@@ -173,6 +216,7 @@ def main():
         except Exception as err:
             log(f"Cycle error: {err}")
         time.sleep(POLL_INTERVAL_SECONDS)
+
 
 if __name__ == "__main__":
     main()

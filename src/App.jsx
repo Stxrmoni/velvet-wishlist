@@ -839,6 +839,71 @@ function formatChatTime(iso) {
     : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
+function AddFromSiteSheet({ onClose }) {
+  const [copied, setCopied] = useState(false);
+  // Runs on the shop page in YOUR browser (so it sees what you see), then opens this app with
+  // the name, price and picture filled in. Nothing is sent anywhere except this app's address.
+  const code = useMemo(() => {
+    const origin = window.location.origin;
+    const src = `(function(){try{var d=document,q=function(s){var e=d.querySelector(s);return e?(e.content||e.textContent||''):''},m=function(n){return q('meta[property="'+n+'"]')||q('meta[name="'+n+'"]')};var t=m('og:title')||q('#productTitle')||d.title;var i=m('og:image');var p=m('product:price:amount')||m('og:price:amount');var o=m('product:original_price:amount');if(!p){p=q('#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price) .a-offscreen')||q('#corePrice_feature_div .a-price:not(.a-text-price) .a-offscreen')}if(!o){o=q('#corePriceDisplay_desktop_feature_div .a-text-price .a-offscreen')}if(!p){var l=d.querySelectorAll('script[type="application/ld+json"]');for(var k=0;k<l.length&&!p;k++){var x=/"price"\\s*:\\s*"?([0-9][0-9.,]*)/.exec(l[k].textContent);if(x)p=x[1]}}var u=new URL('${origin}/');u.searchParams.set('add',location.href);u.searchParams.set('t',(t||'').trim().slice(0,180));if(p)u.searchParams.set('p',p.trim());if(o)u.searchParams.set('o',o.trim());if(i)u.searchParams.set('i',i);location.href=u.toString()}catch(e){alert('Could not read this page')}})()`;
+    return `javascript:${src}`;
+  }, []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.prompt('Copy this code:', code);
+    }
+  };
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-50" onClick={onClose}>
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          backgroundColor: 'var(--vw-card)',
+          borderColor: 'var(--vw-border)',
+          color: 'var(--vw-text)',
+          borderRadius: 'var(--vw-r-card)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
+        }}
+        className="w-full sm:max-w-md max-h-[85dvh] overflow-y-auto border shadow-xl rounded-b-none sm:rounded-b-[var(--vw-r-card)]"
+      >
+        <div className="px-5 pt-5 pb-3 flex items-start justify-between gap-3">
+          <div>
+            <h3 className="font-semibold text-lg">Add from any site</h3>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm mt-1 leading-relaxed">
+              Some shops stop the app from reading their pages. This one-tap button reads the page you're looking at in your own browser, then brings the name, price and picture back here.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="text-sm cursor-pointer shrink-0">
+            Close
+          </button>
+        </div>
+        <ol className="px-5 pb-2 space-y-3 text-sm leading-relaxed list-decimal list-inside">
+          <li>
+            Tap{' '}
+            <button
+              type="button"
+              onClick={copy}
+              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
+              className="px-3 py-1 text-sm font-medium cursor-pointer"
+            >
+              {copied ? 'Copied' : 'Copy button code'}
+            </button>
+          </li>
+          <li>In Safari, open any page and bookmark it (Share, then Add Bookmark). Then open Bookmarks, edit that bookmark, name it "Add to Wishlist", and paste the code where the address is.</li>
+          <li>On a product page, open Bookmarks and tap "Add to Wishlist". You'll land back here with the gift filled in on your own list.</li>
+        </ol>
+        <p style={{ color: 'var(--vw-muted)' }} className="px-5 pb-5 pt-1 text-xs leading-relaxed">
+          You only set this up once. It only sends the page's name, price and picture to this app's address.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
   const [loading, setLoading] = useState(true);
   const [round, setRound] = useState(null);
@@ -1448,6 +1513,8 @@ const GiftColumn = memo(function GiftColumn({
   onUndoBought,
   onMarkGiven,
   onUndoGiven,
+  prefill,
+  onPrefillUsed,
 }) {
   const isKid = Boolean(member.isKid);
   const isManagerOfKid =
@@ -1482,7 +1549,23 @@ const GiftColumn = memo(function GiftColumn({
   const [lookupMsg, setLookupMsg] = useState('');
   const [fetchedImage, setFetchedImage] = useState('');
   const [editFetchedImage, setEditFetchedImage] = useState('');
+  const [fetchedOriginal, setFetchedOriginal] = useState(0);
   const lastLookedRef = useRef('');
+  useEffect(() => {
+    if (!prefill) return;
+    const norm = normalizeUrl(prefill.link);
+    setAdding(true);
+    setLink(norm.valid ? norm.value : prefill.link);
+    lastLookedRef.current = norm.valid ? norm.value : '';
+    setTitle(prefill.title || '');
+    setPrice(prefill.price ? String(prefill.price).replace(/[^0-9.]/g, '') : '');
+    setFetchedImage(prefill.image || '');
+    const was = parsePrice(prefill.original || '');
+    setFetchedOriginal(was || 0);
+    setLookupMsg('Filled in from the page you were on. Check it looks right, then add it.');
+    onPrefillUsed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill]);
   // Ask the server to read the product page, then fill in whatever is still empty.
   const lookupLink = async (rawLink, fill) => {
     const norm = normalizeUrl(rawLink);
@@ -1494,9 +1577,17 @@ const GiftColumn = memo(function GiftColumn({
       const r = await pb.send('/api/velvet/unfurl', { method: 'POST', body: { url: norm.value } });
       if (r?.ok) {
         fill(r);
-        setLookupMsg('Filled in what we could find. Check it looks right.');
+        setLookupMsg(
+          r.blocked
+            ? 'That shop blocks automatic reading, so only the name came from the link. Add the price yourself, or use Add from any site in the menu.'
+            : 'Filled in what we could find. Check it looks right.'
+        );
       } else {
-        setLookupMsg("Couldn't read that page. Add the details yourself.");
+        setLookupMsg(
+          r?.blocked
+            ? 'That shop blocks automatic reading. Add the details yourself, or use Add from any site in the menu.'
+            : "Couldn't read that page. Add the details yourself."
+        );
       }
     } catch {
       setLookupMsg("Couldn't read that page. Add the details yourself.");
@@ -1508,6 +1599,7 @@ const GiftColumn = memo(function GiftColumn({
     setTitle((t) => t || r.title || '');
     setPrice((pr) => pr || (r.price ? String(r.price) : ''));
     if (r.image) setFetchedImage(r.image);
+    if (r.original) setFetchedOriginal(r.original);
   };
   const fillEdit = (r) => {
     setEditTitle((t) => t || r.title || '');
@@ -1720,8 +1812,10 @@ const GiftColumn = memo(function GiftColumn({
         isSecret: secretMode,
         photo,
         imageUrl: !photo && fetchedImage ? fetchedImage : '',
+        originalPrice: fetchedOriginal || null,
       });
       setFetchedImage('');
+      setFetchedOriginal(0);
       setLookupMsg('');
       lastLookedRef.current = '';
       setPhoto(null);
@@ -2197,6 +2291,16 @@ const GiftColumn = memo(function GiftColumn({
                                 </>
                               )}
                             </div>
+                          )}
+
+                          {canEditColumnItems && item.link && ['blocked', 'no-price', 'unavailable'].includes(item.priceNote) && (
+                            <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] mt-1.5">
+                              {item.priceNote === 'blocked'
+                                ? "This shop blocks price checks. Tap Edit to set the price yourself."
+                                : item.priceNote === 'unavailable'
+                                ? 'This looks unavailable right now.'
+                                : "No price found on that page."}
+                            </p>
                           )}
 
                           {item.notes && (
@@ -2956,9 +3060,12 @@ export default function App() {
     if (pb.authStore.isValid) {
       pb.collection('users')
         .authRefresh()
-        .catch(() => {
-          pb.authStore.clear();
-          setUser(null);
+        .catch((err) => {
+          // Only a real "not signed in" answer signs you out; being offline must not.
+          if ([400, 401, 403, 404].includes(err?.status)) {
+            pb.authStore.clear();
+            setUser(null);
+          }
         });
     }
     return () => unsub();
@@ -3263,6 +3370,39 @@ export default function App() {
   // ---- Top-bar activity: new ideas and who owes whom. Nothing is pushed to anyone; it only
   // shows here, for you, when you open the app.
   const [showActivity, setShowActivity] = useState(false);
+  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  const [showAddFromSite, setShowAddFromSite] = useState(false);
+  // Opened from the "Add from any site" button: ?add=<link>&t=<title>&p=<price>&o=<was>&i=<image>
+  const pendingAddRef = useRef(null);
+  const [prefill, setPrefill] = useState(null);
+  if (pendingAddRef.current === null) {
+    pendingAddRef.current = false;
+    try {
+      const q = new URLSearchParams(window.location.search);
+      if (q.get('add')) {
+        pendingAddRef.current = {
+          link: q.get('add') || '',
+          title: (q.get('t') || '').slice(0, 180),
+          price: q.get('p') || '',
+          original: q.get('o') || '',
+          image: /^https:\/\//i.test(q.get('i') || '') ? q.get('i') : '',
+        };
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch {
+      // ignore a malformed address
+    }
+  }
   const activity = useMemo(() => {
     const rows = [];
     const colIdx = (it) => boardColumns.findIndex((c) => c.id === (it.recipientProfile || it.recipient));
@@ -3303,6 +3443,17 @@ export default function App() {
     }
     return rows;
   }, [boardColumns, newIdsByColumn, items, user?.id]);
+
+  useEffect(() => {
+    if (!pendingAddRef.current || !user?.id || !currentBoard || boardColumns.length === 0) return;
+    const idx = boardColumns.findIndex((c) => !c.isKid && c.id === user.id);
+    if (idx < 0) return;
+    const pending = pendingAddRef.current;
+    pendingAddRef.current = false;
+    scrollToColumn(idx);
+    setTimeout(() => setPrefill(pending), 250);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, currentBoard?.id, boardColumns.length]);
 
   const prevActiveRef = useRef('');
   const activeSinceRef = useRef(Date.now());
@@ -3659,7 +3810,7 @@ export default function App() {
   };
 
   const handleAddItem = useCallback(
-    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret, photo, imageUrl }) => {
+    async ({ recipientId, recipientType, title, link, notes, price, initialDenom, isSecret, photo, imageUrl, originalPrice }) => {
       if (!currentBoard?.id || !user?.id) return;
       const payload = {
         board: currentBoard.id,
@@ -3669,7 +3820,7 @@ export default function App() {
         link,
         notes,
         currentPrice: price,
-        originalPrice: price,
+        originalPrice: price && originalPrice && originalPrice > price ? originalPrice : price,
         claims:
           isSecret && initialDenom
             ? [{ userId: user.id, by: user.name, denom: initialDenom }]
@@ -3841,6 +3992,12 @@ export default function App() {
   }, []);
 
   const handleSignOut = () => {
+    try {
+      window.caches?.delete('vw-api-v1');
+      navigator.serviceWorker?.controller?.postMessage({ type: 'clear-api' });
+    } catch {
+      // not critical
+    }
     pb.authStore.clear();
     localStorage.removeItem('velvet_active_board_id');
     setUser(null);
@@ -4199,8 +4356,8 @@ export default function App() {
       )}
 
       <header
-        style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-        className="px-4 py-3 sticky top-0 z-20"
+        style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+        className="px-4 pb-3 sticky top-0 z-20"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
           <div className="relative flex items-center gap-1.5 min-w-0">
@@ -4319,6 +4476,7 @@ export default function App() {
                       currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
                       currentBoard && { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
                       currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
+                      currentBoard && { icon: ExternalLink, label: 'Add from any site', run: () => setShowAddFromSite(true) },
                       { icon: Plus, label: 'Join or create a board', run: () => openBoardModal('create') },
                       { icon: LogOut, label: 'Sign out', run: handleSignOut },
                     ]
@@ -4345,6 +4503,16 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {!online && (
+        <div
+          role="status"
+          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-muted)' }}
+          className="px-4 py-2 text-xs border-b relative z-10"
+        >
+          You're offline. Showing what was saved last time. Changes will work again once you're back online.
+        </div>
+      )}
 
       {!dismissedNotice && birthdayNudges.length > 0 && (
         <div
@@ -4491,6 +4659,8 @@ export default function App() {
               onUndoBought={handleUndoBought}
               onMarkGiven={handleMarkGiven}
               onUndoGiven={handleUndoGiven}
+              prefill={!member.isKid && member.id === user.id ? prefill : null}
+              onPrefillUsed={() => setPrefill(null)}
               onDeleteItem={handleDeleteItem}
               onBulkDeleteItems={handleBulkDeleteItems}
               messages={messagesByAbout[member.id]}
@@ -4670,6 +4840,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {showAddFromSite && <AddFromSiteSheet onClose={() => setShowAddFromSite(false)} />}
 
       {showSanta && currentBoard && (
         <SantaSheet
