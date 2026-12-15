@@ -2,14 +2,19 @@
 
 A private gift-planning app for families, built for the phone first. It replaced the shared Trello board we used to run Christmas and birthdays.
 
-Everyone keeps their own wishlist. Everyone else can quietly claim, split and chat about what to buy, and the person the gift is for never sees any of it.
+Everyone keeps their own wishlist. Everyone else can quietly claim, split and chat about what to buy, and the app keeps all of that out of sight of the person the gift is for.
 
 ![Four of the themes](docs/themes.png)
+
+<p>
+  <img src="docs/feed.png" width="260" alt="A board with split-it and price-drop badges">
+  <img src="docs/chat.png" width="260" alt="Secret chat with a gift mention">
+</p>
 
 ## What it does
 
 - **Boards with invite codes.** One board per family or friend group. Join with a code.
-- **Wishlists with the surprise protected.** You can't see who claimed your gifts, and the chat about you is hidden from you.
+- **Wishlists with the surprise protected.** The app hides who claimed your gifts, and the chat about you is blocked by the database for you.
 - **Secret chat per person**, with `@` to mention one of their gifts and replies to individual messages.
 - **Claim it, split it, or take a share.** Tracks bought, paid and given, including split payments.
 - **Kids' lists** run by one or more parents or managers.
@@ -30,6 +35,14 @@ Everyone keeps their own wishlist. Everyone else can quietly claim, split and ch
 | Backups | `backup.py`, a nightly SQLite-safe snapshot |
 
 The security rules live in the PocketBase migrations (`backend/pb_migrations/`), so the database itself enforces who can see what, not just the UI.
+
+## Design notes
+
+- **Rules in the database, not the UI.** Who can read or write what is enforced by PocketBase collection rules in `backend/pb_migrations/`. For example, the chat about you can't be read by you, and you can't start a chat about yourself, even through the API.
+- **Server-side routes for the sensitive bits.** Joining a board by invite code (`join_board.pb.js`) and the Secret Santa draw (`santa.pb.js`) run on the server, so the client never gets a list of codes or all the pairs.
+- **Parents and managers.** Kids' lists are guarded by a hook (`kids_guard.pb.js`) so only their parents can add or edit visible gifts.
+- **Phone first.** Designed and tested at 390px: tap targets, bottom sheets, safe areas, installable and usable offline.
+- **Known gap.** Hiding who claimed *your own* gifts is done in the app, not by the database, so a technical user calling the API directly could see it. Fine for a family, not for strangers.
 
 ## Run it yourself
 
