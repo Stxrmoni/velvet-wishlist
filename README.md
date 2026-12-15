@@ -39,8 +39,8 @@ The security rules live in the PocketBase migrations (`backend/pb_migrations/`),
 ## Design notes
 
 - **Rules in the database, not the UI.** Who can read or write what is enforced by PocketBase collection rules in `backend/pb_migrations/`. For example, the chat about you can't be read by you, and you can't start a chat about yourself, even through the API.
-- **Server-side routes for the sensitive bits.** Joining a board by invite code (`join_board.pb.js`) and the Secret Santa draw (`santa.pb.js`) run on the server, so the client never gets a list of codes or all the pairs.
-- **Parents and managers.** Kids' lists are guarded by a hook (`kids_guard.pb.js`) so only their parents can add or edit visible gifts.
+- **Server-side routes for the sensitive bits.** Boards can't be listed by non-members, so joining by invite code goes through a server route (`join_board.pb.js`). The Secret Santa draw (`santa.pb.js`) writes each pair where only the giver can read it, and the response never contains the pairs, so even whoever starts the round can't see them.
+- **Parents and managers.** Kids' lists are guarded by a hook (`kids_guard.pb.js`): only board managers or a kid's parents can edit that kid or add, edit and delete their public gifts, though anyone on the board can still claim them.
 - **Phone first.** Designed and tested at 390px: tap targets, bottom sheets, safe areas, installable and usable offline.
 - **Known gap.** Hiding who claimed *your own* gifts is done in the app, not by the database, so a technical user calling the API directly could see it. Fine for a family, not for strangers.
 
