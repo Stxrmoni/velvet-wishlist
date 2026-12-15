@@ -43,3 +43,10 @@ html:has(.vw-easy) {
   position: absolute;
   inset: -10px -3px;
 }
+
+/* A gift or message that was just jumped to from the chat. */
+@keyframes vwflash {
+  0%, 60% { box-shadow: 0 0 0 3px var(--vw-accent); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+.vw-flash { animation: vwflash 1.6s ease-out; }

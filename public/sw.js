@@ -2,7 +2,7 @@
    - App files: cached the first time they load; the page itself is fetched fresh when online.
    - List data (GET only): fetched fresh when online, last saved copy used when offline.
    - Sign-in, live updates and anything that changes data are never cached or intercepted. */
-const VERSION = 'v2';
+const VERSION = 'v3'; // bump when pictures in /scenes change: they are cached for good
 const SHELL = `vw-shell-${VERSION}`;
 const API = 'vw-api-v1';
 const FILES = 'vw-files-v1';

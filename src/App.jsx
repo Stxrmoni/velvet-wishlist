@@ -44,6 +44,7 @@ import {
   Shirt,
   Star,
   MessageCircle,
+  Reply,
   Send,
   ShoppingBag,
 } from 'lucide-react';
@@ -88,9 +89,9 @@ const THEME_CATEGORIES = [
 const THEME_PRESETS = [
   { id: 'default-velvet', category: 'classic', name: 'Default Velvet', primary: '#243E32', accent: '#3B5E4D', bg: '#F6F2EB', surface: '#EFE8DC', card: '#FAF7F2', border: '#D9CFC1', dark: false },
   { id: 'red-velvet', category: 'classic', name: 'Red Velvet', primary: '#5A1822', accent: '#8A2635', bg: '#F8F1EE', surface: '#F0E3DE', card: '#FCF8F6', border: '#DFC7C1', dark: false },
-  { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#E0578A', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
+  { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#0B7A86', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
   { id: 'crisp-light', category: 'classic', name: 'Crisp Light', primary: '#1E293B', accent: '#3B82F6', bg: '#F8FAFC', surface: '#F1F5F9', card: '#FFFFFF', border: '#E2E8F0', dark: false },
-  { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#4D7043', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
+  { id: 'matcha-latte', category: 'classic', name: 'Matcha Latte', primary: '#3B5733', accent: '#9A5B2E', bg: '#F6F8F2', surface: '#EBF0E3', card: '#FCFDFB', border: '#CFD9C3', dark: false },
   { id: 'high-contrast', category: 'classic', name: 'High Contrast', primary: '#0B1F4D', accent: '#1D4ED8', bg: '#FFFFFF', surface: '#F1F5F9', card: '#FFFFFF', border: '#64748B', dark: false },
   { id: 'midnight-dark', category: 'classic', name: 'Midnight Dark', primary: '#1E293B', accent: '#4ADE80', bg: '#0F172A', surface: '#1E293B', card: '#162032', border: '#334155', dark: true },
   { id: 'lavender-linen', category: 'classic', name: 'Lavender Linen', primary: '#4C3A7A', accent: '#7B5FC4', bg: '#F7F4FC', surface: '#EEE8F8', card: '#FDFBFF', border: '#D8CCEC', dark: false },
@@ -192,9 +193,9 @@ const THEME_PRESETS = [
     accent: '#D96B8A',
     bg: '#FDF8F5',
     scene: 'watercolor',
-    surface: 'rgba(255, 250, 248, 0.86)',
-    card: 'rgba(255, 255, 255, 0.94)',
-    border: '#E9D5E6',
+    surface: 'rgba(255, 252, 249, 0.55)',
+    card: 'rgba(255, 255, 255, 0.9)',
+    border: '#E3CBE0',
     dark: false,
     font: 'serif',
   },
@@ -206,12 +207,12 @@ const THEME_PRESETS = [
     accent: '#E11D48',
     bg: '#FFFDF7',
     scene: 'sketchbook',
-    surface: 'rgba(255, 253, 247, 0.9)',
-    card: '#FFFFFF',
-    border: '#94A3B8',
+    surface: 'rgba(255, 253, 247, 0.5)',
+    card: 'rgba(255, 255, 255, 0.92)',
+    border: '#475569',
     dark: false,
-    font: 'rounded',
-    radius: 'crisp',
+    font: 'hand',
+    radius: 'sketchy',
   },
 
   {
@@ -219,7 +220,7 @@ const THEME_PRESETS = [
     category: 'worlds',
     name: 'Soccer Stadium',
     primary: '#14532D',
-    accent: '#16A34A',
+    accent: '#C2410C',
     bg: '#14532D',
     scene: 'soccer',
     surface: 'rgba(240, 253, 244, 0.9)',
@@ -245,7 +246,7 @@ const THEME_PRESETS = [
     category: 'worlds',
     name: 'Fortnite Storm',
     primary: '#4C1D95',
-    accent: '#0369A1',
+    accent: '#38BDF8',
     bg: '#2E1065',
     scene: 'fortnite',
     surface: 'rgba(30, 27, 75, 0.88)',
@@ -258,7 +259,7 @@ const THEME_PRESETS = [
     category: 'worlds',
     name: 'Roblox Studs',
     primary: '#991B1B',
-    accent: '#DC2626',
+    accent: '#0D69AC',
     bg: '#B91C1C',
     scene: 'roblox',
     surface: 'rgba(254, 242, 242, 0.92)',
@@ -286,7 +287,7 @@ const THEME_PRESETS = [
     category: 'worlds',
     name: 'The Rookie LAPD Night',
     primary: '#1E3A8A',
-    accent: '#DC2626',
+    accent: '#F87171',
     bg: '#090D16',
     scene: 'rookie',
     surface: 'rgba(15, 23, 42, 0.9)',
@@ -322,7 +323,7 @@ const THEME_PRESETS = [
     dark: false,
   },
   { id: 'seasonal-autumn', category: 'seasonal', name: 'Autumn Harvest', primary: '#7C2D12', accent: '#C2410C', bg: '#FFF7ED', bgCss: 'linear-gradient(135deg, #FFEDD5 0%, #FDBA74 55%, #F5A67A 100%)', surface: 'rgba(255, 247, 237, 0.88)', card: 'rgba(255, 255, 255, 0.94)', border: '#F5C79B', dark: false },
-  { id: 'seasonal-spring', category: 'seasonal', name: 'Spring Blossom', primary: '#9D2F5B', accent: '#C73A6E', bg: '#FFF5F8', bgCss: 'linear-gradient(135deg, #FFE4EE 0%, #FCEFF4 45%, #E5F6E0 100%)', surface: 'rgba(255, 245, 248, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#F7C9D9', dark: false },
+  { id: 'seasonal-spring', category: 'seasonal', name: 'Spring Blossom', primary: '#9D2F5B', accent: '#2F7D4F', bg: '#FFF5F8', bgCss: 'linear-gradient(135deg, #FFE4EE 0%, #FCEFF4 45%, #E5F6E0 100%)', surface: 'rgba(255, 245, 248, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#F7C9D9', dark: false },
   { id: 'seasonal-winter', category: 'seasonal', name: 'Winter Frost', primary: '#1E3A5F', accent: '#2870B0', bg: '#F1F7FC', bgCss: 'linear-gradient(160deg, #E8F2FB 0%, #F8FBFE 50%, #DCEBF7 100%)', surface: 'rgba(241, 247, 252, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#BCD6EC', dark: false },
   { id: 'seasonal-summer', category: 'seasonal', name: 'Summer Citrus', primary: '#7A4A00', accent: '#D97706', bg: '#FFFDF0', bgCss: 'linear-gradient(135deg, #FEF9C3 0%, #FFEDD5 50%, #FEE2E2 100%)', surface: 'rgba(255, 253, 240, 0.88)', card: 'rgba(255, 255, 255, 0.95)', border: '#F3DB7A', dark: false },
   { id: 'seasonal-spooky', category: 'seasonal', name: 'Spooky Night', primary: '#2A1442', accent: '#F97316', bg: '#150A24', bgCss: 'linear-gradient(160deg, #120820 0%, #2B1550 100%)', surface: 'rgba(36, 18, 58, 0.88)', card: 'rgba(46, 24, 72, 0.93)', border: '#5B3590', dark: true },
@@ -353,6 +354,7 @@ const SORTED_PRESETS = THEME_PRESETS.map((p, i) => ({ p, i })).sort((a, b) => {
 const FONT_OPTIONS = [
   { id: 'sans', name: 'Classic Sans', family: 'ui-sans-serif, system-ui, -apple-system, sans-serif' },
   { id: 'rounded', name: 'Rounded Soft', family: '"Trebuchet MS", "Nunito", ui-rounded, sans-serif' },
+  { id: 'hand', name: 'Handwritten', family: '"Bradley Hand", "Noteworthy", "Segoe Print", "Chalkboard SE", "Comic Sans MS", cursive' },
   { id: 'serif', name: 'Warm Serif', family: 'Georgia, Cambria, "Times New Roman", serif' },
   { id: 'mono', name: 'Clean Mono', family: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
 ];
@@ -363,6 +365,7 @@ const RADIUS_OPTIONS = [
   { id: 'classic', name: 'Classic', card: '16px', inner: '12px', btn: '10px' },
   { id: 'bubbly', name: 'Bubbly', card: '26px', inner: '18px', btn: '9999px' },
   { id: 'crisp', name: 'Crisp', card: '8px', inner: '6px', btn: '6px' },
+  { id: 'sketchy', name: 'Sketchy', card: '18px 5px 16px 7px / 7px 16px 5px 18px', inner: '12px 4px 10px 5px / 5px 10px 4px 12px', btn: '10px 4px 9px 5px / 5px 9px 4px 10px' },
 ];
 
 const RADIUS_MAP = Object.fromEntries(RADIUS_OPTIONS.map((r) => [r.id, r]));
@@ -1575,16 +1578,36 @@ function chatSeenKey(aboutId) {
   return `velvet_chat_seen_${aboutId}`;
 }
 
-const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, messages, currentUserId, memberNames, onSend, onDelete }) {
+const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, messages, currentUserId, memberNames, items, request, onGoToItem, onSend, onDelete }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [seenAt, setSeenAt] = useState(() => localStorage.getItem(chatSeenKey(aboutId)) || '');
+  const [attachId, setAttachId] = useState('');
+  const [replyId, setReplyId] = useState('');
+  const [pickOpen, setPickOpen] = useState(false);
+  const [flashId, setFlashId] = useState('');
   const listRef = useRef(null);
+  const inputRef = useRef(null);
+
+  const itemsById = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items]);
+  const msgById = useMemo(() => Object.fromEntries(messages.map((m) => [m.id, m])), [messages]);
+  const whoIs = (id) => (id === currentUserId ? 'You' : memberNames[id] || 'Former member');
+  const gone = (id) => !itemsById[id];
+  const msgPreview = (m) => (m.text ? m.text : m.item && itemsById[m.item] ? `Gift: ${itemsById[m.item].title}` : 'Gift');
 
   const unread = messages.filter((m) => m.author !== currentUserId && (!seenAt || m.created > seenAt)).length;
   const last = messages[messages.length - 1];
+
+  // "Chat about this" on a gift card opens the chat with that gift ready to send.
+  useEffect(() => {
+    if (!request) return;
+    setOpen(true);
+    setAttachId(request.itemId);
+    setReplyId('');
+    setPickOpen(false);
+  }, [request]);
 
   // While open, keep scrolled to the newest message and mark everything seen.
   useEffect(() => {
@@ -1609,21 +1632,55 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
     };
   }, [open]);
 
+  // Typing "@" opens the list of this person's gifts; the words after it narrow the list.
+  const atMatch = draft.match(/(^|\s)@([^\s@]{0,30})$/);
+  const query = atMatch ? atMatch[2].toLowerCase() : '';
+  const candidates = items
+    .filter((i) => !i.givenYear)
+    .filter((i) => !query || i.title.toLowerCase().includes(query))
+    .slice(0, 30);
+  const showPicker = (pickOpen || Boolean(atMatch)) && !attachId;
+
+  const pickItem = (item) => {
+    if (atMatch) setDraft((d) => d.replace(/(^|\s)@[^\s@]{0,30}$/, '$1').trimStart());
+    setAttachId(item.id);
+    setPickOpen(false);
+    inputRef.current?.focus();
+  };
+
+  const startReply = (m) => {
+    setReplyId(m.id);
+    inputRef.current?.focus();
+  };
+
+  const jumpToMessage = (id) => {
+    const el = document.getElementById(`vw-msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setFlashId(id);
+    setTimeout(() => setFlashId((cur) => (cur === id ? '' : cur)), 1600);
+  };
+
   const send = async (e) => {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
+    if ((!text && !attachId) || sending) return;
     setSending(true);
     setError('');
     try {
-      await onSend(text);
+      await onSend(text, { item: attachId, replyTo: replyId });
       setDraft('');
+      setAttachId('');
+      setReplyId('');
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
       setSending(false);
     }
   };
+
+  const attachItem = attachId ? itemsById[attachId] : null;
+  const replyMsg = replyId ? msgById[replyId] : null;
 
   return (
     <>
@@ -1638,7 +1695,7 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
           <span className="block text-sm font-medium">Chat about {aboutName}'s gifts</span>
           <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] truncate">
             {last
-              ? `${last.author === currentUserId ? 'You' : memberNames[last.author] || 'Former member'}: ${last.text}`
+              ? `${last.author === currentUserId ? 'You' : memberNames[last.author] || 'Former member'}: ${msgPreview(last)}`
               : isKid
               ? 'Plan gifts together'
               : `Secret — ${aboutName} can't see this`}
@@ -1698,17 +1755,31 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
             >
               {messages.length === 0 && (
                 <p style={{ color: 'var(--vw-muted)' }} className="text-sm text-center mt-8 px-6">
-                  No messages yet. Talk about what to get {aboutName}, who's splitting what, or ideas you've spotted.
+                  No messages yet. Talk about what to get {aboutName}, who's splitting what, or ideas you've spotted. Type @ to mention one of their gifts.
                 </p>
               )}
               {messages.map((m) => {
                 const mine = m.author === currentUserId;
+                const quoted = m.replyTo ? msgById[m.replyTo] : null;
+                const gift = m.item ? itemsById[m.item] : null;
+                const tone = mine ? 'bg-white/15' : '';
+                const replyBtn = (
+                  <button
+                    type="button"
+                    onClick={() => startReply(m)}
+                    aria-label={`Reply to ${whoIs(m.author)}`}
+                    className="hit w-7 h-7 shrink-0 rounded-full flex items-center justify-center opacity-50 hover:opacity-100 cursor-pointer"
+                  >
+                    <Reply className="w-3.5 h-3.5" />
+                  </button>
+                );
                 return (
-                  <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
+                  <div key={m.id} id={`vw-msg-${m.id}`} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
                     <span style={{ color: 'var(--vw-muted)' }} className="text-[10px] px-1 mb-0.5">
-                      {mine ? 'You' : memberNames[m.author] || 'Former member'} · {formatChatTime(m.created)}
+                      {whoIs(m.author)} · {formatChatTime(m.created)}
                     </span>
-                    <div className="flex items-center gap-1 max-w-[85%]">
+                    <div className="flex items-center gap-0.5 max-w-[88%]">
+                      {mine && replyBtn}
                       {mine && (
                         <button
                           type="button"
@@ -1718,21 +1789,63 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
                             }
                           }}
                           aria-label="Delete message"
-                          className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center opacity-40 hover:opacity-100 cursor-pointer"
+                          className="hit w-7 h-7 shrink-0 rounded-full flex items-center justify-center opacity-40 hover:opacity-100 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      <p
+                      <div
                         style={
                           mine
                             ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }
                             : { backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }
                         }
-                        className={`px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${mine ? 'rounded-br-md' : 'border rounded-bl-md'}`}
+                        className={`min-w-0 px-3 py-2 rounded-2xl text-sm break-words space-y-1.5 ${mine ? 'rounded-br-md' : 'border rounded-bl-md'} ${
+                          flashId === m.id ? 'vw-flash' : ''
+                        }`}
                       >
-                        {m.text}
-                      </p>
+                        {m.replyTo && (
+                          <button
+                            type="button"
+                            onClick={() => quoted && jumpToMessage(quoted.id)}
+                            style={{ borderColor: mine ? 'rgba(255,255,255,0.6)' : 'var(--vw-accent)' }}
+                            className="block w-full text-left border-l-2 pl-2 text-xs opacity-80 cursor-pointer"
+                          >
+                            <span className="font-semibold block">{quoted ? whoIs(quoted.author) : 'Earlier message'}</span>
+                            <span className="block line-clamp-2">{quoted ? msgPreview(quoted) : 'This message was deleted'}</span>
+                          </button>
+                        )}
+                        {m.item && (
+                          <button
+                            type="button"
+                            disabled={!gift}
+                            onClick={() => {
+                              setOpen(false);
+                              onGoToItem(m.item);
+                            }}
+                            style={mine ? undefined : { backgroundColor: 'var(--vw-surface)' }}
+                            className={`w-full flex items-center gap-2 rounded-xl p-1.5 text-left ${tone} ${gift ? 'cursor-pointer' : 'opacity-70'}`}
+                          >
+                            {gift && itemImage(gift) ? (
+                              <img src={itemImage(gift)} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                            ) : (
+                              <span className="w-10 h-10 rounded-lg shrink-0 flex items-center justify-center bg-black/10">
+                                <Gift className="w-4 h-4" />
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-xs font-semibold leading-snug line-clamp-2">
+                                {gift ? gift.title : 'This gift is no longer on the list'}
+                              </span>
+                              {gift && typeof gift.currentPrice === 'number' && gift.currentPrice > 0 && (
+                                <span className="block text-[11px] opacity-80 tabular-nums">${gift.currentPrice.toFixed(2)}</span>
+                              )}
+                            </span>
+                          </button>
+                        )}
+                        {m.text && <p className="whitespace-pre-wrap">{m.text}</p>}
+                      </div>
+                      {!mine && replyBtn}
                     </div>
                   </div>
                 );
@@ -1740,19 +1853,94 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
             </div>
 
             {error && <p className="shrink-0 px-4 pt-2 text-xs text-rose-600">{error}</p>}
+
+            {showPicker && (
+              <div
+                style={{ borderColor: 'var(--vw-border)', backgroundColor: 'var(--vw-card)' }}
+                className="shrink-0 border-t max-h-44 overflow-y-auto overscroll-contain"
+              >
+                {candidates.length === 0 ? (
+                  <p style={{ color: 'var(--vw-muted)' }} className="px-4 py-3 text-xs">
+                    {items.length === 0 ? `${aboutName} has no gifts yet.` : 'No gift matches that.'}
+                  </p>
+                ) : (
+                  candidates.map((it) => (
+                    <button
+                      key={it.id}
+                      type="button"
+                      onClick={() => pickItem(it)}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-left cursor-pointer active:opacity-70"
+                    >
+                      {itemImage(it) ? (
+                        <img src={itemImage(it)} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" />
+                      ) : (
+                        <span style={{ backgroundColor: 'var(--vw-surface)' }} className="w-8 h-8 rounded-md shrink-0 flex items-center justify-center">
+                          <Gift style={{ color: 'var(--vw-muted)' }} className="w-4 h-4" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 text-sm truncate">{it.title}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {(attachItem || replyMsg || (attachId && !attachItem)) && (
+              <div style={{ borderColor: 'var(--vw-border)' }} className="shrink-0 border-t px-3 pt-2 space-y-1.5">
+                {replyMsg && (
+                  <div style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-accent)' }} className="flex items-center gap-2 rounded-lg border-l-2 pl-2.5 pr-1 py-1">
+                    <span className="min-w-0 flex-1 text-xs">
+                      <span className="font-semibold block">Replying to {whoIs(replyMsg.author)}</span>
+                      <span style={{ color: 'var(--vw-muted)' }} className="block truncate">{msgPreview(replyMsg)}</span>
+                    </span>
+                    <button type="button" onClick={() => setReplyId('')} aria-label="Cancel reply" className="hit w-7 h-7 shrink-0 flex items-center justify-center cursor-pointer">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+                {attachItem && (
+                  <div style={{ backgroundColor: 'var(--vw-surface)' }} className="flex items-center gap-2 rounded-lg pl-1.5 pr-1 py-1">
+                    {itemImage(attachItem) ? (
+                      <img src={itemImage(attachItem)} alt="" className="w-8 h-8 rounded-md object-cover shrink-0" />
+                    ) : (
+                      <Gift style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 mx-2 shrink-0" />
+                    )}
+                    <span className="min-w-0 flex-1 text-xs font-medium truncate">{attachItem.title}</span>
+                    <button type="button" onClick={() => setAttachId('')} aria-label="Remove gift" className="hit w-7 h-7 shrink-0 flex items-center justify-center cursor-pointer">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <form
               onSubmit={send}
               style={{ borderColor: 'var(--vw-border)' }}
-              className="shrink-0 border-t p-2.5 flex items-center gap-2"
+              className={`shrink-0 p-2.5 flex items-center gap-2 ${attachItem || replyMsg || showPicker ? '' : 'border-t'}`}
             >
+              <button
+                type="button"
+                onClick={() => {
+                  if (attachId) setAttachId('');
+                  else setPickOpen((v) => !v);
+                }}
+                aria-label="Mention a gift"
+                aria-pressed={showPicker}
+                style={{ borderColor: 'var(--vw-border)', color: showPicker ? 'var(--vw-accent)' : 'var(--vw-muted)' }}
+                className="hit w-10 h-10 shrink-0 rounded-full border flex items-center justify-center cursor-pointer"
+              >
+                <Gift className="w-4 h-4" />
+              </button>
               <input
+                ref={inputRef}
                 type="text"
                 value={draft}
                 maxLength={1000}
                 enterKeyHint="send"
                 autoComplete="off"
                 onChange={(e) => setDraft(e.target.value)}
-                placeholder="Message"
+                placeholder={attachItem ? 'Add a message (optional)' : 'Message, or @ to mention a gift'}
                 style={{
                   backgroundColor: 'var(--vw-input)',
                   borderColor: 'var(--vw-border)',
@@ -1762,7 +1950,7 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
               />
               <button
                 type="submit"
-                disabled={!draft.trim() || sending}
+                disabled={(!draft.trim() && !attachId) || sending}
                 aria-label="Send message"
                 style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
                 className="w-10 h-10 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
@@ -1937,6 +2125,34 @@ const GiftColumn = memo(function GiftColumn({
     [allVisibleItems]
   );
   const [showGiven, setShowGiven] = useState(false);
+  const [chatReq, setChatReq] = useState(null);
+
+  // From a chat message back to the gift card: scroll to it and flash it.
+  const goToItem = useCallback(
+    (id) => {
+      if (items.find((i) => i.id === id)?.givenYear) setShowGiven(true);
+      setTimeout(() => {
+        const el = document.getElementById(`gift-${id}`);
+        if (!el) return;
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.classList.add('vw-flash');
+        setTimeout(() => el.classList.remove('vw-flash'), 1700);
+      }, 250);
+    },
+    [items]
+  );
+  const discussBtn = (item) =>
+    isOwnList ? null : (
+      <button
+        type="button"
+        onClick={() => setChatReq({ itemId: item.id, n: Date.now() })}
+        aria-label={`Chat about ${item.title}`}
+        style={{ color: 'var(--vw-muted)' }}
+        className="hit w-8 h-8 shrink-0 rounded-full flex items-center justify-center cursor-pointer"
+      >
+        <MessageCircle className="w-4 h-4" />
+      </button>
+    );
 
   useEffect(() => {
     setEditingItemId('');
@@ -2336,6 +2552,7 @@ const GiftColumn = memo(function GiftColumn({
             return (
               <div
                 key={item.id}
+                id={`gift-${item.id}`}
                 style={{
                   backgroundColor: 'var(--vw-card)',
                   borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
@@ -2679,6 +2896,7 @@ const GiftColumn = memo(function GiftColumn({
                                 <span>{item.isMostWanted ? 'Most wanted' : 'Star'}</span>
                               </button>
                             )}
+                            {discussBtn(item)}
                             <button
                               type="button"
                               disabled={isBusy}
@@ -2809,6 +3027,7 @@ const GiftColumn = memo(function GiftColumn({
                                         </button>
                                       )}
 
+                                      {discussBtn(item)}
                                       {item.isSecret && !bought && (
                                         <button
                                           type="button"
@@ -2826,15 +3045,18 @@ const GiftColumn = memo(function GiftColumn({
                               })()
                             )
                           ) : summary.isFullyClaimed ? (
-                            <div
-                              style={{
-                                backgroundColor: 'var(--vw-card)',
-                                color: 'var(--vw-muted)',
-                                borderRadius: 'var(--vw-r-btn)',
-                              }}
-                              className="py-1.5 px-3 text-xs font-medium text-center"
-                            >
-                              Fully Claimed
+                            <div className="flex items-center gap-2">
+                              <div
+                                style={{
+                                  backgroundColor: 'var(--vw-card)',
+                                  color: 'var(--vw-muted)',
+                                  borderRadius: 'var(--vw-r-btn)',
+                                }}
+                                className="flex-1 py-1.5 px-3 text-xs font-medium text-center"
+                              >
+                                Fully Claimed
+                              </div>
+                              {discussBtn(item)}
                             </div>
                           ) : (
                             <div className="space-y-2">
@@ -2863,6 +3085,7 @@ const GiftColumn = memo(function GiftColumn({
                                 >
                                   {summary.availableDenoms.includes(1) ? 'Split it' : 'Take a share'}
                                 </button>
+                                {discussBtn(item)}
                               </div>
                               {splitOpenId === item.id && (
                                 <div className="flex items-center gap-2">
@@ -2919,7 +3142,7 @@ const GiftColumn = memo(function GiftColumn({
           {showGiven && (
             <ul className="mt-2 space-y-1.5">
               {givenItems.map((g) => (
-                <li key={g.id} className="flex items-baseline justify-between gap-3 text-sm">
+                <li key={g.id} id={`gift-${g.id}`} className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="min-w-0 truncate">{g.title}</span>
                   <span style={{ color: 'var(--vw-muted)' }} className="shrink-0 text-xs">
                     {g.givenYear}
@@ -3145,7 +3368,10 @@ const GiftColumn = memo(function GiftColumn({
           messages={messages || []}
           currentUserId={currentUser.id}
           memberNames={memberNames}
-          onSend={(text) => onSendMessage(member.id, text)}
+          items={items}
+          request={chatReq}
+          onGoToItem={goToItem}
+          onSend={(text, extra) => onSendMessage(member.id, text, extra)}
           onDelete={onDeleteMessage}
         />
       )}
@@ -3291,8 +3517,9 @@ export default function App() {
       card: preset.card,
       border: preset.border,
       dark: preset.dark,
-      font: preset.font || prev.font,
-      radius: preset.radius || prev.radius,
+      // A font or corner style that came with the last preset goes away with it; one you picked yourself stays.
+      font: preset.font || (THEME_PRESETS.find((p) => p.id === prev.presetId)?.font === prev.font ? 'sans' : prev.font),
+      radius: preset.radius || (THEME_PRESETS.find((p) => p.id === prev.presetId)?.radius === prev.radius ? 'classic' : prev.radius),
     }));
   }, []);
 
@@ -3627,13 +3854,15 @@ export default function App() {
   );
 
   const handleSendMessage = useCallback(
-    async (aboutId, text) => {
+    async (aboutId, text, extra = {}) => {
       if (!currentBoard?.id || !user?.id) return;
       const created = await pb.collection('messages').create({
         board: currentBoard.id,
         about: aboutId,
         author: user.id,
         text,
+        ...(extra.item ? { item: extra.item } : {}),
+        ...(extra.replyTo ? { replyTo: extra.replyTo } : {}),
       });
       setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
     },
