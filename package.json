@@ -9,7 +9,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "lucide-react": "^1.91.0",
     "pocketbase": "^0.29.0",

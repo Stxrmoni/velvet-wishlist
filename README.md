@@ -53,3 +53,7 @@ The price bot is optional. It needs a PocketBase superuser, passed as `PB_ADMIN_
 ## Status
 
 A personal project that real families use. It hasn't had a formal security audit, so run your own copy rather than trusting someone else's.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
