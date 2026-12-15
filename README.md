@@ -4,6 +4,10 @@ A private gift-planning app for families, built for the phone first. It replaced
 
 Everyone keeps their own wishlist. Everyone else can quietly claim, split and chat about what to buy, and the app keeps all of that out of sight of the person the gift is for.
 
+<p align="center">
+  <img src="docs/demo.gif" width="300" alt="A quick tour: a board, four themes and a secret chat">
+</p>
+
 ![Four of the themes](docs/themes.png)
 
 <p>
