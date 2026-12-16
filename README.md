@@ -18,6 +18,8 @@ Everyone keeps their own wishlist. Everyone else can quietly claim, split and ch
 ## What it does
 
 - **Boards with invite codes.** One board per family or friend group. Join with a code.
+- **Continue as guest.** Just a name and birthday to start; add an email and password later and keep everything.
+- **Get back in without email.** Everyone gets a recovery code, and a board manager can make a one-day reset code for someone who's locked out.
 - **Wishlists with the surprise protected.** The app hides who claimed your gifts, and the chat about you is blocked by the database for you.
 - **Secret chat per person**, with `@` to mention one of their gifts and replies to individual messages.
 - **Claim it, split it, or take a share.** Tracks bought, paid and given, including split payments.
@@ -45,6 +47,7 @@ The security rules live in the PocketBase migrations (`backend/pb_migrations/`),
 - **Rules in the database, not the UI.** Who can read or write what is enforced by PocketBase collection rules in `backend/pb_migrations/`. For example, the chat about you can't be read by you, and you can't start a chat about yourself, even through the API.
 - **Server-side routes for the sensitive bits.** Boards can't be listed by non-members, so joining by invite code goes through a server route (`join_board.pb.js`). The Secret Santa draw (`santa.pb.js`) writes each pair where only the giver can read it, and the response never contains the pairs, so even whoever starts the round can't see them.
 - **Parents and managers.** Kids' lists are guarded by a hook (`kids_guard.pb.js`): only board managers or a kid's parents can edit that kid or add, edit and delete their public gifts, though anyone on the board can still claim them.
+- **Recovery without an email service.** Recovery and reset codes are stored only as hashes, in hidden fields no client can read or write (`account.pb.js`). Codes are long enough that they can't be guessed, and the recover route is throttled anyway. A guest is a normal account with a random hidden login kept on their device.
 - **Phone first.** Designed and tested at 390px: tap targets, bottom sheets, safe areas, installable and usable offline.
 - **Known gap.** Hiding who claimed *your own* gifts is done in the app, not by the database, so a technical user calling the API directly could see it. Fine for a family, not for strangers.
 

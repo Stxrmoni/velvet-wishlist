@@ -47,6 +47,7 @@ import {
   Reply,
   Send,
   ShoppingBag,
+  KeyRound,
 } from 'lucide-react';
 
 const PB_URL =
@@ -922,6 +923,122 @@ function denomLabel(denom) {
   if (denom === 3) return '1/3';
   if (denom === 4) return '1/4';
   return `1/${denom}`;
+}
+
+// Guest accounts are real accounts with a hidden random login, kept on this device.
+const GUEST_DOMAIN = '@guest.velvet.local';
+const GUEST_KEY = 'velvet_guest';
+const isGuestUser = (u) => String(u?.email || '').toLowerCase().endsWith(GUEST_DOMAIN);
+function readGuestLogin() {
+  try {
+    const g = JSON.parse(localStorage.getItem(GUEST_KEY) || 'null');
+    return g?.email && g?.password ? g : null;
+  } catch {
+    return null;
+  }
+}
+function saveGuestLogin(email, password) {
+  try {
+    localStorage.setItem(GUEST_KEY, JSON.stringify({ email, password }));
+  } catch {
+    // private mode: the recovery code still works
+  }
+}
+function clearGuestLogin() {
+  try {
+    localStorage.removeItem(GUEST_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+// Shows a recovery code once (after sign-up, guest start, recovery, or from the menu).
+function RecoveryCodeSheet({ sheet, isGuest, busy, error, onMake, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const code = sheet.code;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // select-and-copy still works
+    }
+  };
+  return (
+    <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-[60]">
+      <div
+        role="dialog"
+        aria-label="Recovery code"
+        style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-card)' }}
+        className="w-full max-w-md border shadow-xl p-5 space-y-4"
+      >
+        <div className="flex items-center gap-2">
+          <KeyRound style={{ color: 'var(--vw-accent)' }} className="w-5 h-5" />
+          <h3 className="font-semibold text-base">
+            {sheet.recovered ? "You're back in" : code ? 'Your recovery code' : 'Recovery code'}
+          </h3>
+        </div>
+        {code ? (
+          <>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm leading-relaxed">
+              {sheet.recovered ? 'Your old code is used up. Here is your new one. ' : ''}
+              Keep it somewhere safe, like a screenshot or your Notes app. It's the only way back in if you
+              {isGuest ? ' lose this phone or clear its browsing data.' : ' forget your password.'}
+            </p>
+            <button
+              type="button"
+              onClick={copy}
+              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+              className="w-full py-3.5 rounded-xl border font-mono text-xl tracking-[0.15em] font-semibold select-all cursor-pointer"
+              aria-label="Copy recovery code"
+            >
+              {code}
+            </button>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] text-center -mt-2">
+              {copied ? 'Copied' : 'Tap the code to copy it'}
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+              className="w-full py-3 rounded-xl font-medium cursor-pointer"
+            >
+              I've saved it
+            </button>
+          </>
+        ) : (
+          <>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm leading-relaxed">
+              A recovery code gets you back in if you
+              {isGuest ? ' lose this phone or clear its browsing data' : ' forget your password'}. Making a new one
+              stops your old one working.
+            </p>
+            {error && <p className="text-xs text-rose-600">{error}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                style={{ borderColor: 'var(--vw-border)' }}
+                className="flex-1 py-3 rounded-xl border font-medium cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onMake}
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                className="flex-1 py-3 rounded-xl font-medium disabled:opacity-50 cursor-pointer"
+              >
+                {busy ? 'Making...' : 'Make a new code'}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function getErrorMessage(err) {
@@ -3542,7 +3659,19 @@ export default function App() {
     }
   }, []);
 
-  const [authMode, setAuthMode] = useState('login');
+  const [authMode, setAuthMode] = useState('login'); // login | signup | guest | recover
+  const [recoverCode, setRecoverCode] = useState('');
+  const [recoverInfo, setRecoverInfo] = useState(null); // { name, guest } once the code checks out
+  const [codeSheet, setCodeSheet] = useState(null); // { code } after making one, or { code: '' } to offer a new one
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeError, setCodeError] = useState('');
+  const [showClaim, setShowClaim] = useState(false);
+  const [claimEmail, setClaimEmail] = useState('');
+  const [claimPassword, setClaimPassword] = useState('');
+  const [claimError, setClaimError] = useState('');
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [resetCodes, setResetCodes] = useState({}); // memberId -> { code, expires } or { error }
+  const [needsCode, setNeedsCode] = useState(false); // show the one-time "make a recovery code" reminder
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [userName, setUserName] = useState('');
@@ -3592,6 +3721,17 @@ export default function App() {
     const unsub = pb.authStore.onChange((_token, record) => {
       setUser(record);
     });
+    // A guest's login lives on this device; use it whenever the saved session has run out.
+    const signInGuest = () => {
+      const g = readGuestLogin();
+      if (!g) return false;
+      pb.collection('users')
+        .authWithPassword(g.email, g.password)
+        .catch((err) => {
+          if (err?.status === 400) clearGuestLogin(); // changed elsewhere, e.g. recovered on another phone
+        });
+      return true;
+    };
     if (pb.authStore.isValid) {
       pb.collection('users')
         .authRefresh()
@@ -3599,12 +3739,32 @@ export default function App() {
           // Only a real "not signed in" answer signs you out; being offline must not.
           if ([400, 401, 403, 404].includes(err?.status)) {
             pb.authStore.clear();
-            setUser(null);
+            if (!signInGuest()) setUser(null);
           }
         });
+    } else {
+      signInGuest();
     }
     return () => unsub();
   }, []);
+
+  // Members who signed up before recovery codes existed get one gentle reminder.
+  useEffect(() => {
+    setNeedsCode(false);
+    if (!user?.id || isGuestUser(user)) return;
+    try {
+      if (localStorage.getItem(`velvet_rc_later_${user.id}`)) return;
+    } catch {
+      return;
+    }
+    let live = true;
+    pb.send('/api/velvet/recovery-status', { method: 'GET' })
+      .then((r) => live && setNeedsCode(!r.hasCode))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [user?.id]);
 
   const loadUserBoards = useCallback(async (userId) => {
     setLoadingBoards(true);
@@ -4151,10 +4311,129 @@ export default function App() {
       }
       await pb.collection('users').authWithPassword(cleanEmail, password);
       setPassword('');
+      if (authMode === 'signup') {
+        try {
+          const r = await pb.send('/api/velvet/recovery-code', { method: 'POST' });
+          setCodeSheet({ code: r.recoveryCode, fresh: true });
+        } catch {
+          // they can make one from the menu later
+        }
+      }
     } catch (err) {
       setAuthError(getErrorMessage(err));
     } finally {
       setAuthSubmitting(false);
+    }
+  };
+
+  const handleGuestSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const cleanName = userName.trim();
+    if (!cleanName) return setAuthError('Please enter your name.');
+    if (!birthMonth || !birthDay) return setAuthError('Please choose your birthday. It lets your family remember it.');
+    setAuthSubmitting(true);
+    try {
+      const r = await pb.send('/api/velvet/guest', {
+        method: 'POST',
+        body: { name: cleanName, birthday: formatBirthday(birthMonth, birthDay) },
+      });
+      saveGuestLogin(r.email, r.password);
+      await pb.collection('users').authWithPassword(r.email, r.password);
+      setCodeSheet({ code: r.recoveryCode, fresh: true });
+    } catch (err) {
+      setAuthError(getErrorMessage(err));
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleRecoverSubmit = async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    if (!recoverCode.trim()) return setAuthError('Enter your recovery code, or the reset code a manager gave you.');
+    if (recoverInfo && !recoverInfo.guest && password.length < 8) {
+      return setAuthError('Password must be at least 8 characters.');
+    }
+    setAuthSubmitting(true);
+    try {
+      let info = recoverInfo;
+      if (!info) {
+        info = await pb.send('/api/velvet/recover', { method: 'POST', body: { code: recoverCode, check: true } });
+        if (!info.guest) {
+          setRecoverInfo(info); // ask for a new password next
+          return;
+        }
+      }
+      const r = await pb.send('/api/velvet/recover', {
+        method: 'POST',
+        body: { code: recoverCode, password: info.guest ? '' : password },
+      });
+      if (info.guest) saveGuestLogin(r.email, r.password);
+      await pb.collection('users').authWithPassword(r.email, info.guest ? r.password : password);
+      setPassword('');
+      setRecoverCode('');
+      setRecoverInfo(null);
+      setAuthMode('login');
+      setCodeSheet({ code: r.recoveryCode, fresh: true, recovered: true });
+    } catch (err) {
+      setAuthError(getErrorMessage(err));
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const switchAuthMode = (mode) => {
+    setAuthMode(mode);
+    setAuthError('');
+    setRecoverInfo(null);
+    setPassword('');
+  };
+
+  const makeRecoveryCode = async () => {
+    setCodeBusy(true);
+    setCodeError('');
+    try {
+      const r = await pb.send('/api/velvet/recovery-code', { method: 'POST' });
+      setCodeSheet({ code: r.recoveryCode });
+      setNeedsCode(false);
+    } catch (err) {
+      setCodeError(getErrorMessage(err));
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
+  const handleClaimSubmit = async (e) => {
+    e.preventDefault();
+    setClaimError('');
+    const cleanEmail = claimEmail.trim().toLowerCase();
+    if (!cleanEmail) return setClaimError('Please enter your email.');
+    if (claimPassword.length < 8) return setClaimError('Password must be at least 8 characters.');
+    setClaimBusy(true);
+    try {
+      await pb.send('/api/velvet/claim', { method: 'POST', body: { email: cleanEmail, password: claimPassword } });
+      await pb.collection('users').authWithPassword(cleanEmail, claimPassword);
+      clearGuestLogin();
+      setShowClaim(false);
+      setClaimPassword('');
+    } catch (err) {
+      setClaimError(getErrorMessage(err));
+    } finally {
+      setClaimBusy(false);
+    }
+  };
+
+  const makeResetCode = async (memberId) => {
+    if (!currentBoard) return;
+    try {
+      const r = await pb.send('/api/velvet/reset-code', {
+        method: 'POST',
+        body: { board: currentBoard.id, member: memberId },
+      });
+      setResetCodes((prev) => ({ ...prev, [memberId]: r }));
+    } catch (err) {
+      setResetCodes((prev) => ({ ...prev, [memberId]: { error: getErrorMessage(err) } }));
     }
   };
 
@@ -4591,6 +4870,13 @@ export default function App() {
   }, []);
 
   const handleSignOut = () => {
+    if (isGuestUser(user)) {
+      const ok = window.confirm(
+        "You're using a guest account. After signing out, the only way back in is your recovery code. Sign out anyway?"
+      );
+      if (!ok) return;
+      clearGuestLogin();
+    }
     try {
       window.caches?.delete('vw-api-v1');
       navigator.serviceWorker?.controller?.postMessage({ type: 'clear-api' });
@@ -4665,16 +4951,15 @@ export default function App() {
           </div>
 
           <div className="p-6">
+            {(authMode === 'login' || authMode === 'signup') ? (
+              <>
             <div
               style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
               className="grid grid-cols-2 gap-1 p-1 rounded-xl mb-5 border"
             >
               <button
                 type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthError('');
-                }}
+                onClick={() => switchAuthMode('login')}
                 style={authMode === 'login' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
                 className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
               >
@@ -4682,10 +4967,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setAuthError('');
-                }}
+                onClick={() => switchAuthMode('signup')}
                 style={authMode === 'signup' ? { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' } : {}}
                 className="py-2 text-sm font-medium rounded-lg transition cursor-pointer"
               >
@@ -4779,11 +5061,172 @@ export default function App() {
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+
+            <div className="mt-4 space-y-3">
+              {authMode === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('recover')}
+                  style={{ color: 'var(--vw-muted)' }}
+                  className="hit block mx-auto text-xs hover:underline cursor-pointer"
+                >
+                  Forgot password?
+                </button>
+              )}
+              <div style={{ color: 'var(--vw-muted)' }} className="flex items-center gap-3 text-[11px]">
+                <span style={{ backgroundColor: 'var(--vw-border)' }} className="h-px flex-1" />
+                or
+                <span style={{ backgroundColor: 'var(--vw-border)' }} className="h-px flex-1" />
+              </div>
+              <button
+                type="button"
+                onClick={() => switchAuthMode('guest')}
+                style={{ borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+                className="w-full py-2.5 rounded-xl border text-sm font-medium cursor-pointer hover:bg-black/5"
+              >
+                Continue as guest
+              </button>
+            </div>
+              </>
+            ) : authMode === 'guest' ? (
+              <form onSubmit={handleGuestSubmit} className="space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold">Continue as guest</h2>
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs mt-1 leading-relaxed">
+                    Just your name and birthday for now. You can add an email and password later from the menu.
+                  </p>
+                </div>
+                <div>
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
+                    Your Name *
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="given-name"
+                    placeholder="e.g., Grandma"
+                    value={userName}
+                    onChange={(e) => setUserName(e.target.value)}
+                    style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+                    className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
+                    Your Birthday *
+                  </label>
+                  <BirthdayPicker month={birthMonth} day={birthDay} onMonth={setBirthMonth} onDay={setBirthDay} />
+                </div>
+                {authError && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600">
+                    {authError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                  className="w-full py-3 px-4 rounded-xl disabled:opacity-50 font-medium flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <span>{authSubmitting ? 'Please wait...' : 'Continue'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  style={{ color: 'var(--vw-muted)' }}
+                  className="hit block mx-auto text-xs hover:underline cursor-pointer"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleRecoverSubmit} className="space-y-4">
+                <div>
+                  <h2 className="text-base font-semibold">
+                    {recoverInfo ? `Hi ${recoverInfo.name}` : 'Get back into your account'}
+                  </h2>
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs mt-1 leading-relaxed">
+                    {recoverInfo
+                      ? 'Choose a new password. Your email stays the same.'
+                      : 'Enter your recovery code, or a reset code a board manager gave you.'}
+                  </p>
+                </div>
+                {!recoverInfo ? (
+                  <div>
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
+                      Code
+                    </label>
+                    <input
+                      type="text"
+                      autoCapitalize="characters"
+                      autoComplete="one-time-code"
+                      spellCheck={false}
+                      placeholder="XXXX-XXXX-XXXX"
+                      value={recoverCode}
+                      onChange={(e) => setRecoverCode(e.target.value.toUpperCase())}
+                      style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border text-base font-mono tracking-wider focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label style={{ color: 'var(--vw-muted)' }} className="block text-xs font-medium mb-1.5">
+                      New password
+                    </label>
+                    <input
+                      type="password"
+                      autoComplete="new-password"
+                      placeholder="At least 8 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+                      className="w-full px-3.5 py-2.5 rounded-xl border text-base sm:text-sm focus:outline-none"
+                    />
+                  </div>
+                )}
+                {authError && (
+                  <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-600">
+                    {authError}
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={authSubmitting}
+                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                  className="w-full py-3 px-4 rounded-xl disabled:opacity-50 font-medium flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <span>{authSubmitting ? 'Please wait...' : recoverInfo ? 'Save and sign in' : 'Next'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchAuthMode('login')}
+                  style={{ color: 'var(--vw-muted)' }}
+                  className="hit block mx-auto text-xs hover:underline cursor-pointer"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </div>
     );
   }
+
+  const recoverySheetEl = codeSheet && (
+    <RecoveryCodeSheet
+      sheet={codeSheet}
+      isGuest={isGuestUser(user)}
+      busy={codeBusy}
+      error={codeError}
+      onMake={makeRecoveryCode}
+      onClose={() => {
+        setCodeSheet(null);
+        setCodeError('');
+      }}
+    />
+  );
 
   if (!loadingBoards && boards.length === 0) {
     return (
@@ -4899,6 +5342,7 @@ export default function App() {
             </form>
           </div>
         </div>
+        {recoverySheetEl}
       </div>
     );
   }
@@ -4910,6 +5354,65 @@ export default function App() {
   return (
     <div style={themeVars} className={`h-[100dvh] flex flex-col relative overflow-hidden ${theme.easyMode ? 'vw-easy' : ''}`}>
       <div id="vw-portal" />
+      {recoverySheetEl}
+      {showClaim && (
+        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-[60]">
+          <form
+            onSubmit={handleClaimSubmit}
+            role="dialog"
+            aria-label="Save your account"
+            style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-card)' }}
+            className="w-full max-w-md border shadow-xl p-5 space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <UserCheck style={{ color: 'var(--vw-accent)' }} className="w-5 h-5" />
+              <h3 className="font-semibold text-base">Save your account</h3>
+            </div>
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm leading-relaxed">
+              Add an email and password so you can sign in on any device. Your lists, claims and chats all stay.
+            </p>
+            <input
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              aria-label="Email"
+              value={claimEmail}
+              onChange={(e) => setClaimEmail(e.target.value)}
+              style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+              className="w-full px-3.5 py-2.5 rounded-xl border text-base focus:outline-none"
+            />
+            <input
+              type="password"
+              autoComplete="new-password"
+              placeholder="Password, at least 8 characters"
+              aria-label="Password"
+              value={claimPassword}
+              onChange={(e) => setClaimPassword(e.target.value)}
+              style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+              className="w-full px-3.5 py-2.5 rounded-xl border text-base focus:outline-none"
+            />
+            {claimError && <p className="text-xs text-rose-600">{claimError}</p>}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setShowClaim(false)}
+                style={{ borderColor: 'var(--vw-border)' }}
+                className="flex-1 py-3 rounded-xl border font-medium cursor-pointer"
+              >
+                Not now
+              </button>
+              <button
+                type="submit"
+                disabled={claimBusy}
+                style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                className="flex-1 py-3 rounded-xl font-medium disabled:opacity-50 cursor-pointer"
+              >
+                {claimBusy ? 'Saving...' : 'Save'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {theme.bgImage && (
         <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
           <img
@@ -5038,10 +5541,12 @@ export default function App() {
                   >
                     <p style={{ color: 'var(--vw-muted)' }} className="px-4 pb-2 text-xs">
                       {user.name}
+                      {isGuestUser(user) ? ' · guest' : ''}
                       {isCurrentUserManager ? ' · manager' : ''}
                       {user.birthday ? ` · ${user.birthday}` : ''}
                     </p>
                     {[
+                      isGuestUser(user) && { icon: UserCheck, label: 'Save your account', run: () => { setClaimError(''); setShowClaim(true); } },
                       currentBoard && { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
                       currentBoard && { icon: ShoppingBag, label: shoppingCount > 0 ? `Shopping list (${shoppingCount})` : 'Shopping list', run: () => setShowShopping(true) },
                       currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
@@ -5049,6 +5554,7 @@ export default function App() {
                       currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
                       currentBoard && { icon: ExternalLink, label: 'Add from any site', run: () => setShowAddFromSite(true) },
                       { icon: Plus, label: 'Join or create a board', run: () => openBoardModal('create') },
+                      { icon: KeyRound, label: 'Recovery code', run: () => { setCodeError(''); setCodeSheet({ code: '' }); } },
                       { icon: LogOut, label: 'Sign out', run: handleSignOut },
                     ]
                       .filter(Boolean)
@@ -5082,6 +5588,44 @@ export default function App() {
           className="px-4 py-2 text-xs border-b relative z-10"
         >
           You're offline. Showing what was saved last time. Changes will work again once you're back online.
+        </div>
+      )}
+
+      {needsCode && (
+        <div
+          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+          className="px-4 py-2 text-sm relative z-10 border-b"
+        >
+          <div className="max-w-7xl mx-auto flex items-center gap-2">
+            <KeyRound style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0" />
+            <button
+              type="button"
+              onClick={() => {
+                setCodeError('');
+                setCodeSheet({ code: '' });
+              }}
+              className="flex-1 min-w-0 py-1 text-left cursor-pointer"
+            >
+              <span className="font-medium">Make a recovery code</span>{' '}
+              <span style={{ color: 'var(--vw-muted)' }}>so you can get back in if you forget your password.</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  localStorage.setItem(`velvet_rc_later_${user.id}`, '1');
+                } catch {
+                  // ignore
+                }
+                setNeedsCode(false);
+              }}
+              aria-label="Hide recovery code reminder"
+              style={{ color: 'var(--vw-muted)' }}
+              className="p-1.5 -mr-1.5 cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -5459,9 +6003,9 @@ export default function App() {
                         backgroundColor: 'var(--vw-surface)',
                         borderColor: 'var(--vw-border)',
                       }}
-                      className="px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 text-xs"
+                      className="px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs"
                     >
-                      <div>
+                      <div className="min-w-0">
                         <span className="font-semibold">
                           {member.name} {member.id === user.id ? '(You)' : ''}
                         </span>
@@ -5522,6 +6066,30 @@ export default function App() {
                           {isMgr ? 'Manager' : 'Member'}
                         </span>
                       )}
+                      </div>
+                      <div className="w-full">
+                        {isCurrentUserManager && member.id !== user.id && (
+                          resetCodes[member.id]?.code ? (
+                            <p className="leading-relaxed">
+                              Reset code{' '}
+                              <span className="font-mono font-semibold tracking-wider select-all">{resetCodes[member.id].code}</span>
+                              <span className="opacity-70 block">
+                                Works for 24 hours. {member.name} taps "Forgot password?" on the sign-in screen and enters it.
+                              </span>
+                            </p>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => makeResetCode(member.id)}
+                              className="hit-tight text-[11px] underline opacity-75 hover:opacity-100 cursor-pointer"
+                            >
+                              Reset password
+                            </button>
+                          )
+                        )}
+                        {resetCodes[member.id]?.error && (
+                          <p className="text-rose-600">{resetCodes[member.id].error}</p>
+                        )}
                       </div>
                     </div>
                   );
