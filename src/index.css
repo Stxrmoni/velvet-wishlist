@@ -50,3 +50,40 @@ html:has(.vw-easy) {
   100% { box-shadow: 0 0 0 3px transparent; }
 }
 .vw-flash { animation: vwflash 1.6s ease-out; }
+
+/* Liquid Glass: frosted, see-through panels with a bright edge, in the spirit of iOS.
+   Panels pick up the blurred colour behind them. Only the big containers blur (a phone
+   would struggle if every gift card did); small cards just get the glassy edge. */
+html[data-glass] [style*="var(--vw-card)"],
+html[data-glass] [style*="var(--vw-surface)"] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    0 6px 24px rgba(40, 60, 140, 0.1);
+}
+html[data-glass] section[style*="var(--vw-card)"] {
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  backdrop-filter: blur(26px) saturate(190%);
+}
+/* a card inside a column sits a little more solid so text stays crisp */
+html[data-glass] section [style*="var(--vw-card)"] {
+  background-color: rgba(255, 255, 255, 0.5) !important;
+}
+/* the header bar and every filled button: tinted glass */
+html[data-glass] [style*="background-color: var(--vw-primary)"] {
+  background-color: color-mix(in srgb, var(--vw-primary) 80%, transparent) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
+  backdrop-filter: blur(18px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.1),
+    0 4px 14px rgba(10, 98, 214, 0.28);
+}
+/* floating things sit over busy content, so they are frostier */
+html[data-glass] [role="menu"],
+html[data-glass] [role="dialog"],
+html[data-glass] .fixed.inset-0 > div[style*="var(--vw-card)"] {
+  background-color: rgba(255, 255, 255, 0.9) !important;
+  -webkit-backdrop-filter: blur(34px) saturate(190%);
+  backdrop-filter: blur(34px) saturate(190%);
+}

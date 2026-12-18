@@ -86,9 +86,26 @@ const THEME_CATEGORIES = [
   { id: 'seasonal', label: 'Seasonal' },
   { id: 'artistic', label: 'Painted & Drawn' },
   { id: 'worlds', label: 'Themed Worlds' },
+  { id: 'glass', label: 'Glass' },
 ];
 
 const THEME_PRESETS = [
+  {
+    id: 'liquid-glass',
+    category: 'glass',
+    name: 'Liquid Glass',
+    primary: '#0A62D6',
+    accent: '#0A7AFF',
+    bg: '#DDE9FF',
+    bgCss:
+      'radial-gradient(70% 38% at 0% 0%, #5BB4FF 0%, transparent 70%), radial-gradient(60% 34% at 100% 22%, #FF8DC4 0%, transparent 70%), radial-gradient(70% 40% at 0% 62%, #FFC47D 0%, transparent 70%), radial-gradient(75% 42% at 100% 100%, #9C86FF 0%, transparent 70%)',
+    surface: 'rgba(255, 255, 255, 0.22)',
+    card: 'rgba(255, 255, 255, 0.3)',
+    border: 'rgba(255, 255, 255, 0.7)',
+    dark: false,
+    glass: true,
+    radius: 'bubbly',
+  },
   { id: 'default-velvet', category: 'classic', name: 'Default Velvet', primary: '#243E32', accent: '#3B5E4D', bg: '#F6F2EB', surface: '#EFE8DC', card: '#FAF7F2', border: '#D9CFC1', dark: false },
   { id: 'red-velvet', category: 'classic', name: 'Red Velvet', primary: '#5A1822', accent: '#8A2635', bg: '#F8F1EE', surface: '#F0E3DE', card: '#FCF8F6', border: '#DFC7C1', dark: false },
   { id: 'bubble-gum', category: 'classic', name: 'Bubble Gum', primary: '#B8336A', accent: '#0B7A86', bg: '#FFF2F7', surface: '#FCE3ED', card: '#FFFFFF', border: '#F2C6D8', dark: false },
@@ -383,6 +400,7 @@ const DEFAULT_THEME_CONFIG = {
   card: '#FAF7F2',
   border: '#D9CFC1',
   dark: false,
+  glass: false,
   font: 'sans',
   radius: 'classic',
   bgImage: '',
@@ -3640,8 +3658,8 @@ export default function App() {
       '--vw-card': theme.card,
       '--vw-on-accent': readableOn(theme.accent),
       '--vw-border': theme.border,
-      '--vw-text': theme.dark ? '#F8FAFC' : '#2C221E',
-      '--vw-muted': theme.dark ? '#94A3B8' : '#6B5B51',
+      '--vw-text': theme.dark ? '#F8FAFC' : theme.glass ? '#14171F' : '#2C221E',
+      '--vw-muted': theme.dark ? '#94A3B8' : theme.glass ? '#4B5262' : '#6B5B51',
       '--vw-good': theme.dark ? '#6EE7B7' : '#047857',
       '--vw-input': theme.dark ? '#0F172A' : '#FFFFFF',
       '--vw-font': fontObj.family,
@@ -3654,7 +3672,7 @@ export default function App() {
       backgroundSize: 'cover',
       backgroundPosition: 'center',
       backgroundAttachment: 'fixed',
-      color: theme.dark ? '#F8FAFC' : '#2C221E',
+      color: theme.dark ? '#F8FAFC' : theme.glass ? '#14171F' : '#2C221E',
       colorScheme: theme.dark ? 'dark' : 'light',
     };
   }, [theme, portrait]);
@@ -3668,9 +3686,10 @@ export default function App() {
     root.style.backgroundColor = theme.primary;
     root.style.colorScheme = theme.dark ? 'dark' : 'light';
     document.body.style.backgroundColor = theme.primary;
+    if (theme.glass) root.setAttribute('data-glass', ''); else root.removeAttribute('data-glass');
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme.primary);
-  }, [theme.primary, theme.dark]);
+  }, [theme.primary, theme.dark, theme.glass]);
 
   const applyPreset = useCallback((preset) => {
     setTheme((prev) => ({
@@ -3685,6 +3704,7 @@ export default function App() {
       card: preset.card,
       border: preset.border,
       dark: preset.dark,
+      glass: Boolean(preset.glass),
       // A font or corner style that came with the last preset goes away with it; one you picked yourself stays.
       font: preset.font || (THEME_PRESETS.find((p) => p.id === prev.presetId)?.font === prev.font ? 'sans' : prev.font),
       radius: preset.radius || (THEME_PRESETS.find((p) => p.id === prev.presetId)?.radius === prev.radius ? 'classic' : prev.radius),
