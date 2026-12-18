@@ -20,6 +20,7 @@ Everyone keeps their own wishlist. Everyone else can quietly claim, split and ch
 - **Boards with invite codes.** One board per family or friend group. Join with a code.
 - **Continue as guest.** Just a name and birthday to start; add an email and password later and keep everything.
 - **Get back in without email.** Everyone gets a recovery code, and a board manager can make a one-day reset code for someone who's locked out.
+- **Move over from Trello.** A manager imports a Trello board's .json export; each list becomes a column that can be moved onto a real person once they join.
 - **Wishlists with the surprise protected.** The app hides who claimed your gifts, and the chat about you is blocked by the database for you.
 - **Secret chat per person**, with `@` to mention one of their gifts and replies to individual messages.
 - **Claim it, split it, or take a share.** Tracks bought, paid and given, including split payments.

@@ -48,6 +48,7 @@ import {
   Send,
   ShoppingBag,
   KeyRound,
+  FileUp,
 } from 'lucide-react';
 
 const PB_URL =
@@ -442,6 +443,39 @@ function BirthdayPicker({ month, day, onMonth, onDay, pad = 'py-2.5' }) {
       </select>
     </div>
   );
+}
+
+// Reads a Trello board export (.json). Open lists and cards only, in board order.
+function parseTrelloExport(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch (_) {
+    throw new Error("That file isn't a Trello .json export.");
+  }
+  if (!data || !Array.isArray(data.lists) || !Array.isArray(data.cards)) {
+    throw new Error("That doesn't look like a Trello export (no lists or cards).");
+  }
+  const urlRe = /https?:\/\/[^\s<>)\]]+/i;
+  const byPos = (a, b) => (a.pos || 0) - (b.pos || 0);
+  return data.lists
+    .filter((l) => !l.closed)
+    .sort(byPos)
+    .map((l) => ({
+      id: l.id,
+      name: String(l.name || '').trim(),
+      cards: data.cards
+        .filter((c) => c.idList === l.id && !c.closed)
+        .sort(byPos)
+        .map((c) => {
+          const desc = String(c.desc || '').trim();
+          const attached = Array.isArray(c.attachments) ? c.attachments.find((a) => a && /^https?:\/\//i.test(a.url || '')) : null;
+          const link = attached?.url || (desc.match(urlRe) || String(c.name || '').match(urlRe) || [''])[0];
+          return { title: String(c.name || '').trim(), notes: desc, link };
+        })
+        .filter((c) => c.title),
+    }))
+    .filter((l) => l.name);
 }
 
 function getBirthdayCountdown(birthdayStr) {
@@ -2487,7 +2521,7 @@ const GiftColumn = memo(function GiftColumn({
       >
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-semibold text-xl flex items-center gap-2 min-w-0">
-            {isKid && <Baby style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />}
+            {isKid && !member.imported && <Baby style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />}
             <span className="truncate">{isOwnList ? 'Your list' : member.name}</span>
           </h2>
           {(bdayInfo?.isToday || bdayInfo?.isSoon) && (
@@ -2505,7 +2539,7 @@ const GiftColumn = memo(function GiftColumn({
               return sale > 0 ? <span style={{ color: 'var(--vw-good)' }} className="font-medium"> · {sale} on sale</span> : null;
             })()}
             {isSpoilerProtectedForMe ? ' · claims hidden' : ''}
-            {isKid ? ` · ${isManagerOfKid ? 'child you manage' : 'child'}` : ''}
+            {member.imported ? ' · imported list' : isKid ? ` · ${isManagerOfKid ? 'child you manage' : 'child'}` : ''}
             {!isOwnList && member.birthday && !(bdayInfo?.isToday || bdayInfo?.isSoon) ? ` · ${member.birthday}` : ''}
           </p>
 
@@ -3697,6 +3731,13 @@ export default function App() {
   const [confirmRemoveMemberId, setConfirmRemoveMemberId] = useState('');
   const [kidSubmitting, setKidSubmitting] = useState(false);
 
+  const [showImport, setShowImport] = useState(false);
+  const [importLists, setImportLists] = useState([]);
+  const [importSkip, setImportSkip] = useState({});
+  const [importError, setImportError] = useState('');
+  const [importBusy, setImportBusy] = useState(false);
+  const [assignPick, setAssignPick] = useState({});
+
   const [showManagersModal, setShowManagersModal] = useState(false);
   const [showSanta, setShowSanta] = useState(false);
   const [showShopping, setShowShopping] = useState(false);
@@ -4657,6 +4698,76 @@ export default function App() {
     }
   };
 
+  const handleImportFile = async (file) => {
+    setImportError('');
+    setImportLists([]);
+    setImportSkip({});
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setImportError('That file is too big.');
+      return;
+    }
+    try {
+      const lists = parseTrelloExport(await file.text());
+      if (!lists.length) throw new Error('No open lists found in that file.');
+      setImportLists(lists);
+    } catch (err) {
+      setImportError(err.message || 'Could not read that file.');
+    }
+  };
+
+  const handleImportLists = async () => {
+    if (!currentBoard?.id || !isCurrentUserManager || importBusy) return;
+    const chosen = importLists.filter((l) => !importSkip[l.id]);
+    if (!chosen.length) {
+      setImportError('Pick at least one list.');
+      return;
+    }
+    setImportError('');
+    setImportBusy(true);
+    try {
+      await pb.send('/api/velvet/import-lists', {
+        method: 'POST',
+        body: { board: currentBoard.id, lists: chosen.map((l) => ({ name: l.name, cards: l.cards })) },
+      });
+      const fresh = await pb.collection('boards').getOne(currentBoard.id, { expand: 'members' });
+      setBoards((prev) => prev.map((b) => (b.id === fresh.id ? fresh : b)));
+      const refreshed = await pb.collection('items').getFullList({ filter: `board = "${currentBoard.id}"`, sort: 'created' }).catch(() => null);
+      if (refreshed) setItems(refreshed);
+      setShowImport(false);
+      setImportLists([]);
+      setManagerError('');
+      setShowManagersModal(true);
+    } catch (err) {
+      setImportError(getErrorMessage(err));
+    } finally {
+      setImportBusy(false);
+    }
+  };
+
+  const handleAssignList = async (kid) => {
+    const memberId = assignPick[kid.id];
+    if (!currentBoard?.id || !memberId || managerBusy) return;
+    const person = boardMembers.find((m) => m.id === memberId);
+    if (!window.confirm(`Move everything in "${kid.name}" onto ${person?.name || 'that person'}'s list? The "${kid.name}" column goes away.`)) return;
+    setManagerError('');
+    setManagerBusy(true);
+    try {
+      await pb.send('/api/velvet/assign-list', {
+        method: 'POST',
+        body: { board: currentBoard.id, list: kid.id, member: memberId },
+      });
+      const fresh = await pb.collection('boards').getOne(currentBoard.id, { expand: 'members' });
+      setBoards((prev) => prev.map((b) => (b.id === fresh.id ? fresh : b)));
+      const refreshed = await pb.collection('items').getFullList({ filter: `board = "${currentBoard.id}"`, sort: 'created' }).catch(() => null);
+      if (refreshed) setItems(refreshed);
+    } catch (err) {
+      setManagerError(getErrorMessage(err));
+    } finally {
+      setManagerBusy(false);
+    }
+  };
+
   const handleToggleManager = async (targetUserId) => {
     if (!currentBoard?.id || !isCurrentUserManager || managerBusy) return;
     setManagerError('');
@@ -5550,6 +5661,7 @@ export default function App() {
                       currentBoard && { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
                       currentBoard && { icon: ShoppingBag, label: shoppingCount > 0 ? `Shopping list (${shoppingCount})` : 'Shopping list', run: () => setShowShopping(true) },
                       currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
+                      currentBoard && isCurrentUserManager && { icon: FileUp, label: 'Import lists from Trello', run: () => { setImportError(''); setImportLists([]); setImportSkip({}); setShowImport(true); } },
                       currentBoard && { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
                       currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
                       currentBoard && { icon: ExternalLink, label: 'Add from any site', run: () => setShowAddFromSite(true) },
@@ -5891,7 +6003,7 @@ export default function App() {
                        <div className="flex items-center justify-between gap-2">
                         <div>
                           <span className="font-semibold">{kid.name}</span>
-                          <span className="opacity-70 ml-2">· {kid.birthday}</span>
+                          {kid.birthday && <span className="opacity-70 ml-2">· {kid.birthday}</span>}
                         </div>
                         {canManageKid(kid) && (
                           <button
@@ -5961,6 +6073,71 @@ export default function App() {
         />
       )}
 
+      {showImport && currentBoard && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div
+            role="dialog"
+            aria-label="Import lists from Trello"
+            style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-card)' }}
+            className="w-full max-w-md border shadow-xl overflow-hidden"
+          >
+            <div style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }} className="px-5 py-4 flex items-center justify-between">
+              <h3 className="font-semibold text-base">Import from Trello</h3>
+              <button type="button" onClick={() => setShowImport(false)} className="hit text-xs text-white/80 hover:text-white cursor-pointer">
+                Close
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
+                In Trello, open your board, then Menu → Print, export and share → Export as JSON. Pick that file here. Each list becomes a column you can move onto a real person once they join.
+              </p>
+              <input
+                type="file"
+                accept=".json,application/json"
+                aria-label="Trello .json file"
+                onChange={(e) => handleImportFile(e.target.files?.[0])}
+                style={{ borderColor: 'var(--vw-border)' }}
+                className="block w-full text-xs border rounded-xl p-2"
+              />
+              {importError && <p className="text-xs text-rose-600">{importError}</p>}
+              {importLists.length > 0 && (
+                <div className="space-y-1.5 max-h-60 overflow-y-auto">
+                  {importLists.map((l) => (
+                    <label
+                      key={l.id}
+                      style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                      className="flex items-center gap-3 px-3 py-2.5 rounded-xl border text-xs cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!importSkip[l.id]}
+                        onChange={(e) => setImportSkip((prev) => ({ ...prev, [l.id]: !e.target.checked }))}
+                        className="w-4 h-4"
+                      />
+                      <span className="font-semibold min-w-0 truncate">{l.name}</span>
+                      <span className="opacity-70 ml-auto shrink-0">
+                        {l.cards.length} {l.cards.length === 1 ? 'idea' : 'ideas'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              {importLists.length > 0 && (
+                <button
+                  type="button"
+                  disabled={importBusy}
+                  onClick={handleImportLists}
+                  style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                  className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-semibold cursor-pointer"
+                >
+                  {importBusy ? 'Importing…' : `Import ${importLists.filter((l) => !importSkip[l.id]).length} lists`}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {showManagersModal && currentBoard && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
           <div
@@ -5986,14 +6163,14 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3">
+            <div className="p-5 space-y-3 max-h-[75dvh] overflow-y-auto">
               <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
                 Managers can remove people from the board, manage any kid account, and promote or demote other managers. Removing someone takes them off this board; their account and gifts are kept.
               </p>
 
               {managerError && <p className="text-xs text-rose-600">{managerError}</p>}
 
-              <div className="space-y-2 max-h-60 overflow-y-auto">
+              <div className="space-y-2">
                 {boardMembers.map((member) => {
                   const isMgr = managerIds.includes(member.id);
                   return (
@@ -6095,6 +6272,62 @@ export default function App() {
                   );
                 })}
               </div>
+
+              {isCurrentUserManager && kidProfiles.some((k) => k.imported) && (
+                <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-3 space-y-2">
+                  <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
+                    Imported lists. When someone joins, move their list onto them.
+                  </p>
+                  <div className="space-y-2">
+                    {kidProfiles.filter((k) => k.imported).map((kid) => {
+                      const count = items.filter((i) => i.recipientProfile === kid.id).length;
+                      return (
+                        <div
+                          key={kid.id}
+                          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)' }}
+                          className="px-3.5 py-2.5 rounded-xl border text-xs space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold min-w-0 truncate">{kid.name}</span>
+                            <span className="opacity-70 shrink-0">{count} {count === 1 ? 'idea' : 'ideas'}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <select
+                              aria-label={`Move ${kid.name} onto`}
+                              value={assignPick[kid.id] || ''}
+                              onChange={(e) => setAssignPick((prev) => ({ ...prev, [kid.id]: e.target.value }))}
+                              style={{ backgroundColor: 'var(--vw-input)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
+                              className="flex-1 min-w-0 border rounded-lg px-2 py-2 text-base sm:text-xs"
+                            >
+                              <option value="">Move onto…</option>
+                              {boardMembers.map((m) => (
+                                <option key={m.id} value={m.id}>{m.name}</option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={managerBusy || !assignPick[kid.id]}
+                              onClick={() => handleAssignList(kid)}
+                              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
+                              className="hit-tight px-3 py-2 rounded-lg disabled:opacity-40 text-[11px] font-semibold cursor-pointer"
+                            >
+                              Move
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={managerBusy}
+                            onClick={() => handleRemoveKidAccount(kid.id)}
+                            className="hit-tight text-rose-600 hover:underline text-[11px] cursor-pointer"
+                          >
+                            Remove list
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
