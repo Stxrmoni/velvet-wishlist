@@ -1729,7 +1729,7 @@ function chatSeenKey(aboutId) {
   return `velvet_chat_seen_${aboutId}`;
 }
 
-const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, messages, currentUserId, memberNames, items, request, onGoToItem, onSend, onDelete }) {
+const ColumnChat = memo(function ColumnChat({ compact, aboutId, aboutName, isKid, messages, currentUserId, memberNames, items, request, onGoToItem, onSend, onDelete }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -1835,6 +1835,23 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
 
   return (
     <>
+      {compact ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`Chat about ${aboutName}'s gifts`}
+          style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-btn)' }}
+          className="min-h-11 shrink-0 px-3.5 border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:opacity-80"
+        >
+          <MessageCircle style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />
+          <span>Chat</span>
+          {unread > 0 && (
+            <span className="min-w-5 h-5 px-1.5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center">
+              {unread}
+            </span>
+          )}
+        </button>
+      ) : (
       <button
         type="button"
         onClick={() => setOpen(true)}
@@ -1859,6 +1876,7 @@ const ColumnChat = memo(function ColumnChat({ aboutId, aboutName, isKid, message
         )}
         <ChevronRight className="w-4 h-4 shrink-0 opacity-60" />
       </button>
+      )}
 
       {open && createPortal(
         <div
@@ -2515,6 +2533,7 @@ const GiftColumn = memo(function GiftColumn({
         bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
       }`}
     >
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
       <div
         style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }}
         className="px-5 pt-5 pb-3 border-b space-y-1.5"
@@ -2593,6 +2612,40 @@ const GiftColumn = memo(function GiftColumn({
           </div>
         </div>
 
+
+        <div className="flex items-stretch gap-2 pt-1.5">
+          {!adding && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+              className="min-h-11 flex-1 min-w-0 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:opacity-80"
+            >
+              {isOwnList || (isKid && isManagerOfKid) ? <Plus className="w-4 h-4 shrink-0" /> : <Lock className="w-4 h-4 shrink-0" />}
+              <span className="truncate">
+                {isOwnList ? 'Add to my wishlist' : isKid && isManagerOfKid ? `Add to ${member.name}'s list` : 'Log a secret gift'}
+              </span>
+            </button>
+          )}
+          {!isOwnList && (
+            <ColumnChat
+              compact
+              aboutId={member.id}
+              aboutName={member.name}
+              isKid={isKid}
+              messages={messages || []}
+              currentUserId={currentUser.id}
+              memberNames={memberNames}
+              items={items}
+              request={chatReq}
+              onGoToItem={goToItem}
+              onSend={(text, extra) => onSendMessage(member.id, text, extra)}
+              onDelete={onDeleteMessage}
+            />
+          )}
+        </div>
+      </div>
+      <div style={{ backgroundColor: 'var(--vw-card)' }} className="sticky top-0 z-10 px-3 py-2">
         {selectMode && canEditColumnItems && (
           <div style={{ backgroundColor: 'var(--vw-surface)' }} className="pt-1 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-xl">
             <button
@@ -2641,8 +2694,6 @@ const GiftColumn = memo(function GiftColumn({
           </div>
         )}
       </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
       <ColumnProfile member={member} canEdit={isOwnList || isManagerOfKid} onSave={onSaveProfile} />
 
       {columnError && (
@@ -3492,40 +3543,6 @@ const GiftColumn = memo(function GiftColumn({
       )}
       </div>
 
-      {!adding && (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
-          className="shrink-0 w-full px-4 py-2.5 border-t text-sm font-medium flex items-center justify-between cursor-pointer"
-        >
-          <span className="flex items-center gap-2">
-            {isOwnList || (isKid && isManagerOfKid) ? (
-              <Plus style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
-            ) : (
-              <Lock style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
-            )}
-            {isOwnList ? 'Add to my wishlist' : isKid && isManagerOfKid ? `Add to ${member.name}'s list` : 'Log a secret gift'}
-          </span>
-          <ChevronDown className="w-4 h-4 opacity-60" />
-        </button>
-      )}
-
-      {!isOwnList && (
-        <ColumnChat
-          aboutId={member.id}
-          aboutName={member.name}
-          isKid={isKid}
-          messages={messages || []}
-          currentUserId={currentUser.id}
-          memberNames={memberNames}
-          items={items}
-          request={chatReq}
-          onGoToItem={goToItem}
-          onSend={(text, extra) => onSendMessage(member.id, text, extra)}
-          onDelete={onDeleteMessage}
-        />
-      )}
     </section>
   );
 });
@@ -4748,7 +4765,7 @@ export default function App() {
   const handleAssignList = async (kid) => {
     const memberId = assignPick[kid.id];
     if (!currentBoard?.id || !memberId || managerBusy) return;
-    const person = boardMembers.find((m) => m.id === memberId);
+    const person = boardMembers.find((m) => m.id === memberId) || kidProfiles.find((k) => k.id === memberId);
     if (!window.confirm(`Move everything in "${kid.name}" onto ${person?.name || 'that person'}'s list? The "${kid.name}" column goes away.`)) return;
     setManagerError('');
     setManagerBusy(true);
@@ -6276,7 +6293,7 @@ export default function App() {
               {isCurrentUserManager && kidProfiles.some((k) => k.imported) && (
                 <div style={{ borderColor: 'var(--vw-border)' }} className="border-t pt-3 space-y-2">
                   <p style={{ color: 'var(--vw-muted)' }} className="text-xs leading-relaxed">
-                    Imported lists. When someone joins, move their list onto them.
+                    Imported lists. Move each onto a person who has joined, or onto a child.
                   </p>
                   <div className="space-y-2">
                     {kidProfiles.filter((k) => k.imported).map((kid) => {
@@ -6303,6 +6320,13 @@ export default function App() {
                               {boardMembers.map((m) => (
                                 <option key={m.id} value={m.id}>{m.name}</option>
                               ))}
+                              {kidProfiles.some((k) => !k.imported) && (
+                                <optgroup label="Children">
+                                  {kidProfiles.filter((k) => !k.imported).map((k) => (
+                                    <option key={k.id} value={k.id}>{k.name}</option>
+                                  ))}
+                                </optgroup>
+                              )}
                             </select>
                             <button
                               type="button"

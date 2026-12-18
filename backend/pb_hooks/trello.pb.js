@@ -70,14 +70,16 @@ routerAdd("POST", "/api/velvet/assign-list", (e) => {
   const kid = kids.find((k) => k.id === listId);
   if (!kid || !kid.imported) throw new NotFoundError("That list isn't an imported list.");
   const members = board.get("members") || [];
-  if (!members.includes(memberId)) throw new NotFoundError("That person isn't on this board.");
+  // the target is a board member, or a real (non-imported) child on this board
+  const targetKid = kids.find((k) => k.id === memberId && !k.imported && k.id !== listId);
+  if (!targetKid && !members.includes(memberId)) throw new NotFoundError("That person isn't on this board.");
 
   let moved = 0;
   $app.runInTransaction((txApp) => {
     const items = txApp.findRecordsByFilter("items", "board = {:b} && recipientProfile = {:k}", "", 0, 0, { b: board.id, k: listId });
     for (const it of items) {
-      it.set("recipient", memberId);
-      it.set("recipientProfile", "");
+      it.set("recipient", targetKid ? "" : memberId);
+      it.set("recipientProfile", targetKid ? targetKid.id : "");
       txApp.save(it);
       moved++;
     }
