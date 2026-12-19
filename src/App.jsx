@@ -49,6 +49,7 @@ import {
   ShoppingBag,
   KeyRound,
   FileUp,
+  Compass,
 } from 'lucide-react';
 
 const PB_URL =
@@ -1623,11 +1624,192 @@ function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
   );
 }
 
+// ---- First-run tour: a practice board that exists only in this tab ----
+const TOUR_BOARD_ID = 'tour-demo';
+const EMPTY_LIST = [];
+
+function makeTourData(me) {
+  const d = new Date();
+  d.setDate(d.getDate() + 9);
+  const bday = `${d.toLocaleString('en-US', { month: 'short' })} ${String(d.getDate()).padStart(2, '0')}`;
+  const gran = {
+    id: 'tour-gran',
+    name: 'Grandma',
+    birthday: bday,
+    likes: 'Gardening, tea, crime novels',
+    dislikes: 'Anything scented',
+    shirtSize: 'M',
+    pantsSize: '12',
+    shoeSize: '7',
+  };
+  const steph = { id: 'tour-steph', name: 'Aunt Steph', birthday: '', likes: 'Candles, board games' };
+  const members = [me, gran, steph];
+  const board = {
+    id: TOUR_BOARD_ID,
+    name: 'Practice board',
+    code: 'PRACTICE',
+    members: members.map((m) => m.id),
+    managers: [me.id],
+    kidProfiles: [],
+    created: '2026-01-01 00:00:00.000Z',
+    expand: { members },
+  };
+  const day = (n) => new Date(Date.now() - n * 86400000).toISOString().replace('T', ' ');
+  const base = { board: TOUR_BOARD_ID, recipientProfile: '', link: '', notes: '', isSecret: false, originalPrice: 0, imageUrl: '', claims: [], paidSplits: null, givenYear: 0 };
+  const items = [
+    { ...base, id: 'tour-i1', recipient: me.id, title: 'Walking boots', currentPrice: 89, originalPrice: 89, isMostWanted: true, created: day(9) },
+    { ...base, id: 'tour-i2', recipient: me.id, title: 'Cosy blanket', currentPrice: 45, originalPrice: 45, created: day(8) },
+    { ...base, id: 'tour-i3', recipient: gran.id, title: 'Tea sampler', currentPrice: 24, originalPrice: 24, claims: [{ userId: me.id, by: me.name, denom: 1 }], created: day(7) },
+    { ...base, id: 'tour-i4', recipient: gran.id, title: 'Crime novel box set', currentPrice: 38, originalPrice: 38, claims: [{ userId: steph.id, by: steph.name, denom: 1 }], created: day(6) },
+    { ...base, id: 'tour-i5', recipient: gran.id, title: 'Garden gloves', currentPrice: 18, originalPrice: 18, created: day(5) },
+    { ...base, id: 'tour-i6', recipient: steph.id, title: 'Scented candle set', currentPrice: 30, originalPrice: 30, created: day(4) },
+  ];
+  return { board, items };
+}
+
+const tourEl = (fn) => () => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
+const sectionButton = (name, re) =>
+  tourEl(() => {
+    const sec = [...document.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent.includes(name));
+    return [...(sec || document).querySelectorAll('button')].find((b) => re.test(b.textContent));
+  });
+const TOUR_STEPS = [
+  { title: 'Welcome to your gift board', body: "Here's a practice board with made-up people so you can see how everything works. Nothing you see is real, and it only takes a minute." },
+  { title: 'Your board', body: 'This is the name of the board. Tap it to switch boards or to create or join another one.', target: tourEl(() => document.querySelector('[data-tour="board"]')) },
+  { title: 'Everyone has a list', body: 'Each person on the board gets their own list. Tap a name or swipe sideways to flip between them.', target: tourEl(() => document.querySelector('[role="tablist"]')) },
+  { title: 'Your own list', body: "Add the things you'd like here. You can't see who is getting what for you, so your gifts stay a surprise.", col: 0, target: sectionButton('Your list', /add to my wishlist/i) },
+  { title: 'Getting something for someone', body: "On someone else's list, tap \"I'll get this\" so nobody doubles up. They won't be able to see who claimed what.", col: 1, target: sectionButton('Grandma', /get this/i) },
+  { title: 'Sizes and likes', body: 'Shirt, pants and shoe sizes, plus likes and dislikes, live here. Add yours from your own list.', col: 1, target: tourEl(() => [...document.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent.includes('Grandma'))?.querySelector('[data-tour="profile"]')) },
+  { title: 'Updates', body: 'The bell shows what is new: gifts added, and who owes who when a gift is split.', target: tourEl(() => document.querySelector('[data-tour="bell"]')) },
+  { title: 'Your shopping list', body: "Everything you said you'd get, in one place, so you can tick it off in the shop. The number shows how many are left.", target: tourEl(() => document.querySelector('[data-tour="shop"]')) },
+  { title: 'Make it easier to read', body: 'Tap the palette to change colours. Turn on Easy View for bigger text and buttons. Go on, try it now. Tap it again to switch back.', drawer: true, interactive: true, target: tourEl(() => document.querySelector('[role="switch"]')) },
+  { title: 'Everything else', body: 'The menu has Secret Santa, adding a child, your invite code and your recovery code. You can replay this tour from there any time.', target: tourEl(() => document.querySelector('[data-tour="menu"]')) },
+  { title: "That's it", body: 'Now for the real thing. Add something to your own list, and share the invite code so your family can join.' },
+];
+
+function TourOverlay({ step, index, total, onNext, onBack, onClose }) {
+  const [rect, setRect] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    let timer = 0;
+    let scrolled = false;
+    let misses = 0;
+    setRect(null);
+    const measure = () => {
+      if (!alive) return;
+      const el = step.target ? step.target() : null;
+      if (el) {
+        misses = 0;
+        let r = el.getBoundingClientRect();
+        if (!scrolled && (r.top < 0 || r.bottom > window.innerHeight)) {
+          scrolled = true;
+          el.scrollIntoView({ block: 'center', inline: 'nearest' });
+          r = el.getBoundingClientRect();
+        }
+        const next = { top: r.top, left: r.left, width: r.width, height: r.height };
+        setRect((prev) =>
+          prev && prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.height === next.height ? prev : next
+        );
+      } else if (++misses > 8) {
+        setRect(null);
+      }
+      timer = setTimeout(measure, 120);
+    };
+    timer = setTimeout(measure, 60);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [step]);
+
+  const PAD = 6;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const hole = rect && {
+    top: Math.max(0, rect.top - PAD),
+    left: Math.max(0, rect.left - PAD),
+    width: rect.width + PAD * 2,
+    height: rect.height + PAD * 2,
+  };
+  const cardOnTop = hole ? hole.top + hole.height / 2 > vh / 2 : false;
+  const dim = 'fixed bg-black/60 z-[100]';
+  const last = index === total - 1;
+  return (
+    <div role="dialog" aria-label="App tour" aria-modal="true">
+      {hole ? (
+        <>
+          <div className={dim} style={{ top: 0, left: 0, right: 0, height: hole.top }} />
+          <div className={dim} style={{ top: hole.top + hole.height, left: 0, right: 0, bottom: 0 }} />
+          <div className={dim} style={{ top: hole.top, left: 0, width: hole.left, height: hole.height }} />
+          <div className={dim} style={{ top: hole.top, left: hole.left + hole.width, right: 0, height: hole.height }} />
+          {!step.interactive && (
+            <div className="fixed z-[100]" style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height }} />
+          )}
+          <div
+            className="fixed z-[101] pointer-events-none border-2 border-white rounded-xl transition-all duration-150"
+            style={{ top: hole.top, left: hole.left, width: hole.width, height: hole.height, boxShadow: '0 0 0 2px rgba(0,0,0,0.25)' }}
+          />
+        </>
+      ) : (
+        <div className={`${dim} inset-0`} />
+      )}
+      <div
+        style={{
+          backgroundColor: 'var(--vw-card)',
+          color: 'var(--vw-text)',
+          borderColor: 'var(--vw-border)',
+          borderRadius: 'var(--vw-r-inner)',
+          ...(hole && cardOnTop ? { top: 'max(1rem, env(safe-area-inset-top))' } : hole ? { bottom: 'max(1rem, env(safe-area-inset-bottom))' } : { top: '50%', transform: 'translateY(-50%)' }),
+        }}
+        className="fixed z-[102] left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-96 border shadow-2xl p-4"
+      >
+        <p style={{ color: 'var(--vw-muted)' }} className="text-[11px] font-semibold uppercase tracking-wide mb-1">
+          {index + 1} of {total}
+        </p>
+        <h3 className="text-base font-semibold mb-1">{step.title}</h3>
+        <p className="text-sm leading-relaxed mb-3">{step.body}</p>
+        <div className="flex items-center gap-2">
+          {!last && (
+            <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="px-2 py-2 text-sm cursor-pointer">
+              Skip
+            </button>
+          )}
+          <span className="flex-1" />
+          {index > 0 && (
+            <button
+              type="button"
+              onClick={onBack}
+              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-btn)' }}
+              className="px-4 py-2 border text-sm font-medium cursor-pointer"
+            >
+              Back
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={last ? onClose : onNext}
+            style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+            className="px-5 py-2 text-sm font-semibold cursor-pointer"
+          >
+            {last ? 'Start' : index === 0 ? "Let's go" : 'Next'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [sizes, setSizes] = useState('');
   const [likes, setLikes] = useState('');
+  const [dislikes, setDislikes] = useState('');
   const [fit, setFit] = useState({ shirtSize: '', pantsSize: '', shoeSize: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -1637,12 +1819,13 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
     ['shoeSize', 'Shoes', '10'],
   ];
   const hasFit = FIT_FIELDS.some(([k]) => (member[k] || '').trim());
-  const has = Boolean(hasFit || (member.sizes || '').trim() || (member.likes || '').trim());
+  const has = Boolean(hasFit || (member.sizes || '').trim() || (member.likes || '').trim() || (member.dislikes || '').trim());
   if (!has && !canEdit) return null;
 
   const startEdit = () => {
     setSizes(member.sizes || '');
     setLikes(member.likes || '');
+    setDislikes(member.dislikes || '');
     setFit({ shirtSize: member.shirtSize || '', pantsSize: member.pantsSize || '', shoeSize: member.shoeSize || '' });
     setError('');
     setEditing(true);
@@ -1655,8 +1838,9 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
     setError('');
     try {
       await onSave(member, {
-        sizes: sizes.trim(),
+        ...(member.sizes ? { sizes: sizes.trim() } : {}),
         likes: likes.trim(),
+        dislikes: dislikes.trim(),
         shirtSize: fit.shirtSize.trim(),
         pantsSize: fit.pantsSize.trim(),
         shoeSize: fit.shoeSize.trim(),
@@ -1679,6 +1863,7 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
     <div className="shrink-0 px-5 pt-3 text-xs">
       <button
         type="button"
+        data-tour="profile"
         aria-expanded={open}
         onClick={() => (has || editing ? setOpen((o) => !o) : startEdit())}
         className="hit w-full flex items-center justify-between gap-2 text-left cursor-pointer"
@@ -1718,6 +1903,12 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
               {member.likes}
             </p>
           )}
+          {member.dislikes && (
+            <p>
+              <span style={{ color: 'var(--vw-muted)' }} className="font-semibold">Dislikes · </span>
+              {member.dislikes}
+            </p>
+          )}
           {canEdit && (
             <button type="button" onClick={startEdit} className="underline opacity-75 hover:opacity-100 cursor-pointer">
               Edit
@@ -1745,21 +1936,35 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
               </label>
             ))}
           </div>
-          <input
-            type="text"
-            value={sizes}
-            maxLength={400}
-            onChange={(e) => setSizes(e.target.value)}
-            placeholder="Other sizes: hat, gloves, ring"
-            style={inputStyle}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
+          {member.sizes && (
+            <input
+              type="text"
+              value={sizes}
+              maxLength={400}
+              onChange={(e) => setSizes(e.target.value)}
+              placeholder="Other sizes (clear to remove)"
+              aria-label="Other sizes"
+              style={inputStyle}
+              className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+            />
+          )}
           <input
             type="text"
             value={likes}
             maxLength={600}
             onChange={(e) => setLikes(e.target.value)}
-            placeholder="Likes, favourites, things to avoid"
+            placeholder="Likes and favourites"
+            aria-label="Likes"
+            style={inputStyle}
+            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+          />
+          <input
+            type="text"
+            value={dislikes}
+            maxLength={600}
+            onChange={(e) => setDislikes(e.target.value)}
+            placeholder="Dislikes and things to avoid"
+            aria-label="Dislikes"
             style={inputStyle}
             className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
           />
@@ -3639,11 +3844,16 @@ const ParentChips = ({ members, selectedIds, lockedId, disabled, onToggle }) => 
 
 export default function App() {
   const [user, setUser] = useState(() => (pb.authStore.isValid ? pb.authStore.record : null));
-  const [boards, setBoards] = useState([]);
+  const [realBoards, setBoards] = useState([]);
+  const [tourStep, setTourStep] = useState(-1);
+  const tourOn = tourStep >= 0;
+  const tourData = useMemo(() => (tourOn && user?.id ? makeTourData(user) : null), [tourOn, user]);
+  const boards = useMemo(() => (tourData ? [tourData.board] : realBoards), [tourData, realBoards]);
   const [activeBoardId, setActiveBoardId] = useState(
     () => localStorage.getItem('velvet_active_board_id') || ''
   );
-  const [items, setItems] = useState([]);
+  const [realItems, setItems] = useState([]);
+  const items = tourData ? tourData.items : realItems;
   const [loadingBoards, setLoadingBoards] = useState(false);
 
   const [theme, setTheme] = useState(loadSavedTheme);
@@ -3927,7 +4137,7 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!currentBoard?.id || !user?.id) return;
+    if (!currentBoard?.id || !user?.id || currentBoard.id === TOUR_BOARD_ID) return;
 
     let unsubscribeFn = null;
     let cancelled = false;
@@ -4018,6 +4228,7 @@ export default function App() {
       setItems([]);
       return;
     }
+    if (currentBoard.id === TOUR_BOARD_ID) return;
 
     let cancelled = false;
     const fetchItems = async () => {
@@ -4058,13 +4269,15 @@ export default function App() {
     };
   }, [currentBoard?.id, user?.id]);
 
-  const [messages, setMessages] = useState([]);
+  const [realMessages, setMessages] = useState([]);
+  const messages = tourOn ? EMPTY_LIST : realMessages;
 
   useEffect(() => {
     if (!currentBoard?.id || !user?.id) {
       setMessages([]);
       return;
     }
+    if (currentBoard.id === TOUR_BOARD_ID) return;
     let cancelled = false;
     let unsubscribeFn = null;
     pb.collection('messages')
@@ -4109,7 +4322,7 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    if (!resyncTick || !currentBoard?.id || !user?.id) return undefined;
+    if (!resyncTick || !currentBoard?.id || !user?.id || currentBoard.id === TOUR_BOARD_ID) return undefined;
     let cancelled = false;
     pb.collection('items')
       .getFullList({ filter: pb.filter('board = {:b}', { b: currentBoard.id }), sort: 'created', requestKey: null })
@@ -4368,6 +4581,50 @@ export default function App() {
     }
   };
   const handleSaveProfile = useCallback((member, data) => saveProfileRef.current(member, data), []);
+
+  // ---- First-run tour
+  const endTour = useCallback(() => {
+    setTourStep(-1);
+    setShowThemeDrawer(false);
+    setShowBoardMenu(false);
+    setShowActivity(false);
+    if (user?.id) {
+      try {
+        localStorage.setItem(`velvet_tour_done_${user.id}`, '1');
+      } catch {
+        // not critical
+      }
+    }
+  }, [user?.id]);
+  useEffect(() => {
+    setTourStep(-1);
+  }, [user?.id]);
+  useEffect(() => {
+    if (!user?.id || codeSheet) return undefined;
+    let recent = false;
+    try {
+      const made = Date.parse(String(user.created || '').replace(' ', 'T'));
+      recent = Number.isFinite(made) && Date.now() - made < 3 * 86400000;
+      if (localStorage.getItem(`velvet_tour_done_${user.id}`)) recent = false;
+    } catch {
+      recent = false;
+    }
+    if (!recent) return undefined;
+    const t = setTimeout(() => setTourStep((v) => (v < 0 ? 0 : v)), 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, codeSheet]);
+  useEffect(() => {
+    if (tourStep < 0) return;
+    const st = TOUR_STEPS[tourStep];
+    setShowThemeDrawer(Boolean(st?.drawer));
+    if (typeof st?.col === 'number') {
+      const t = setTimeout(() => scrollToColumn(st.col), 50);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tourStep]);
 
   // Birthday nudges for everyone except the birthday person themselves.
   const birthdayNudges = useMemo(() => {
@@ -5549,6 +5806,16 @@ export default function App() {
     <div style={themeVars} className={`h-[100dvh] flex flex-col relative overflow-hidden ${theme.easyMode ? 'vw-easy' : ''}`}>
       <div id="vw-portal" />
       {recoverySheetEl}
+      {tourOn && TOUR_STEPS[tourStep] && (
+        <TourOverlay
+          step={TOUR_STEPS[tourStep]}
+          index={tourStep}
+          total={TOUR_STEPS.length}
+          onNext={() => setTourStep((i) => Math.min(i + 1, TOUR_STEPS.length - 1))}
+          onBack={() => setTourStep((i) => Math.max(i - 1, 0))}
+          onClose={endTour}
+        />
+      )}
       {showClaim && (
         <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center p-4 z-[60]">
           <form
@@ -5627,7 +5894,7 @@ export default function App() {
         className="px-4 pb-3 sticky top-0 z-20"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-3">
-          <div className="relative flex items-center gap-1.5 min-w-0">
+          <div data-tour="board" className="relative flex items-center gap-1.5 min-w-0">
             <span className="text-lg font-semibold truncate max-w-[60vw] sm:max-w-sm">{currentBoard?.name || 'Boards'}</span>
             <ChevronDown className="w-4 h-4 opacity-70 shrink-0" />
             <select
@@ -5660,6 +5927,7 @@ export default function App() {
                 onClick={() => setShowActivity((v) => !v)}
                 aria-expanded={showActivity}
                 aria-label={activity.length ? `Activity, ${activity.length} items` : 'Activity'}
+                data-tour="bell"
                 className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
               >
                 <Bell className="w-5 h-5" />
@@ -5706,6 +5974,22 @@ export default function App() {
                 </>
               )}
             </div>
+            {currentBoard && (
+              <button
+                type="button"
+                onClick={() => setShowShopping(true)}
+                aria-label={shoppingCount > 0 ? `Shopping list, ${shoppingCount} to buy` : 'Shopping list'}
+                data-tour="shop"
+                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
+              >
+                <ShoppingBag className="w-5 h-5" />
+                {shoppingCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                    {shoppingCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowThemeDrawer(true)}
@@ -5721,6 +6005,7 @@ export default function App() {
                 aria-expanded={showBoardMenu}
                 aria-haspopup="menu"
                 aria-label="Menu"
+                data-tour="menu"
                 className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
@@ -5742,13 +6027,13 @@ export default function App() {
                     {[
                       isGuestUser(user) && { icon: UserCheck, label: 'Save your account', run: () => { setClaimError(''); setShowClaim(true); } },
                       currentBoard && { icon: UserPlus, label: 'Add a child', run: () => { setKidError(''); setKidName(''); setShowKidModal(true); } },
-                      currentBoard && { icon: ShoppingBag, label: shoppingCount > 0 ? `Shopping list (${shoppingCount})` : 'Shopping list', run: () => setShowShopping(true) },
                       currentBoard && { icon: Gift, label: 'Secret Santa', run: () => setShowSanta(true) },
                       currentBoard && isCurrentUserManager && { icon: FileUp, label: 'Import lists from Trello', run: () => { setImportError(''); setImportLists([]); setImportSkip({}); setShowImport(true); } },
                       currentBoard && { icon: ShieldCheck, label: `Managers (${managerIds.length})`, run: () => { setManagerError(''); setShowManagersModal(true); } },
                       currentBoard && { icon: copiedCode ? Check : Copy, label: copiedCode ? 'Code copied' : `Invite code ${currentBoard.code}`, keepOpen: true, run: copyBoardCode },
                       currentBoard && { icon: ExternalLink, label: 'Add from any site', run: () => setShowAddFromSite(true) },
                       { icon: Plus, label: 'Join or create a board', run: () => openBoardModal('create') },
+                      currentBoard && { icon: Compass, label: 'Take the tour', run: () => setTourStep(0) },
                       { icon: KeyRound, label: 'Recovery code', run: () => { setCodeError(''); setCodeSheet({ code: '' }); } },
                       { icon: LogOut, label: 'Sign out', run: handleSignOut },
                     ]
