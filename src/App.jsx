@@ -1628,14 +1628,22 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
   const [editing, setEditing] = useState(false);
   const [sizes, setSizes] = useState('');
   const [likes, setLikes] = useState('');
+  const [fit, setFit] = useState({ shirtSize: '', pantsSize: '', shoeSize: '' });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const has = Boolean((member.sizes || '').trim() || (member.likes || '').trim());
+  const FIT_FIELDS = [
+    ['shirtSize', 'Shirt', 'M'],
+    ['pantsSize', 'Pants', '32'],
+    ['shoeSize', 'Shoes', '10'],
+  ];
+  const hasFit = FIT_FIELDS.some(([k]) => (member[k] || '').trim());
+  const has = Boolean(hasFit || (member.sizes || '').trim() || (member.likes || '').trim());
   if (!has && !canEdit) return null;
 
   const startEdit = () => {
     setSizes(member.sizes || '');
     setLikes(member.likes || '');
+    setFit({ shirtSize: member.shirtSize || '', pantsSize: member.pantsSize || '', shoeSize: member.shoeSize || '' });
     setError('');
     setEditing(true);
     setOpen(true);
@@ -1646,7 +1654,13 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
     setSaving(true);
     setError('');
     try {
-      await onSave(member, { sizes: sizes.trim(), likes: likes.trim() });
+      await onSave(member, {
+        sizes: sizes.trim(),
+        likes: likes.trim(),
+        shirtSize: fit.shirtSize.trim(),
+        pantsSize: fit.pantsSize.trim(),
+        shoeSize: fit.shoeSize.trim(),
+      });
       setEditing(false);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -1678,9 +1692,23 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
 
       {open && !editing && (
         <div className="mt-2 space-y-1 leading-relaxed">
+          {hasFit && (
+            <div className="grid grid-cols-3 gap-1.5">
+              {FIT_FIELDS.filter(([k]) => (member[k] || '').trim()).map(([k, label]) => (
+                <div
+                  key={k}
+                  style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-btn)' }}
+                  className="border px-2 py-1 text-center"
+                >
+                  <div style={{ color: 'var(--vw-muted)' }} className="text-[10px] font-semibold uppercase tracking-wide">{label}</div>
+                  <div className="font-semibold truncate">{member[k]}</div>
+                </div>
+              ))}
+            </div>
+          )}
           {member.sizes && (
             <p>
-              <span style={{ color: 'var(--vw-muted)' }} className="font-semibold">Sizes · </span>
+              <span style={{ color: 'var(--vw-muted)' }} className="font-semibold">{hasFit ? 'Other sizes · ' : 'Sizes · '}</span>
               {member.sizes}
             </p>
           )}
@@ -1700,12 +1728,29 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
 
       {editing && (
         <form onSubmit={save} className="mt-2 space-y-1.5">
+          <div className="grid grid-cols-3 gap-1.5">
+            {FIT_FIELDS.map(([k, label, ph]) => (
+              <label key={k} className="block">
+                <span style={{ color: 'var(--vw-muted)' }} className="block text-[10px] font-semibold uppercase tracking-wide mb-0.5">{label}</span>
+                <input
+                  type="text"
+                  value={fit[k]}
+                  maxLength={24}
+                  onChange={(e) => setFit((f) => ({ ...f, [k]: e.target.value }))}
+                  placeholder={ph}
+                  aria-label={`${label} size`}
+                  style={inputStyle}
+                  className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                />
+              </label>
+            ))}
+          </div>
           <input
             type="text"
             value={sizes}
             maxLength={400}
             onChange={(e) => setSizes(e.target.value)}
-            placeholder="Sizes: tee M, jeans 32, shoes 10"
+            placeholder="Other sizes: hat, gloves, ring"
             style={inputStyle}
             className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
           />
@@ -3063,7 +3108,7 @@ const GiftColumn = memo(function GiftColumn({
                     </div>
 
                     <div className="px-4 pb-4 space-y-2">
-                      {canEditColumnItems ? (
+                      {canEditColumnItems && (
                         confirmDeleteId === item.id ? (
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-medium text-rose-600">Delete this item?</span>
@@ -3128,7 +3173,8 @@ const GiftColumn = memo(function GiftColumn({
                             </button>
                           </div>
                         )
-                      ) : (
+                      )}
+                      {(!canEditColumnItems || (isKid && !item.isSecret)) && (
                         <>
                           {summary.myClaim ? (
                             confirmDeleteId === item.id ? (
