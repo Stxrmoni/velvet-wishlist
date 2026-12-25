@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import PocketBase from 'pocketbase';
 import { sceneUrl } from './scenes.js';
 import { BellButton } from './bell.jsx';
+import { savedList } from './saved.js';
 import { wipeFrom, RollingNumber, DecodeText, DrawnCheck, FaceStack, Toaster, toast, SwipeRow, foldAway, applyDepth, useDragOrder } from './motion.jsx';
 import {
   EyeOff,
@@ -3826,7 +3827,8 @@ export default function App() {
     () => localStorage.getItem('velvet_active_board_id') || ''
   );
   const [realItems, setItems] = useState([]);
-  const [loadedBoardId, setLoadedBoardId] = useState(''); // whose gifts have arrived
+  const [loadedBoardId, setLoadedBoardId] = useState(''); // whose gifts are showing (maybe the saved copy)
+  const [freshBoardId, setFreshBoardId] = useState(''); // whose gifts came from the server
   const [allNudges, setAllNudges] = useState(false);
   const items = tourData ? tourData.items : realItems;
   const [loadingBoards, setLoadingBoards] = useState(false);
@@ -4078,12 +4080,21 @@ export default function App() {
 
   const loadUserBoards = useCallback(async (userId) => {
     setLoadingBoards(true);
+    const filter = `members.id ?= "${userId}"`;
+    let answered = false;
+    savedList(userId, 'boards', filter).then((saved) => {
+      if (answered || !saved?.length || pb.authStore.record?.id !== userId) return;
+      const last = localStorage.getItem('velvet_active_board_id');
+      if (!saved.some((b) => b.id === last)) return; // the board you want isn't in the saved copy
+      setBoards((prev) => (prev.length ? prev : saved));
+    });
     try {
       const records = await pb.collection('boards').getFullList({
-        filter: `members.id ?= "${userId}"`,
+        filter,
         expand: 'members',
         sort: 'created',
       });
+      answered = true;
       setBoards(records);
       setActiveBoardId((prev) => {
         if (prev && records.some((b) => b.id === prev)) return prev;
@@ -4208,16 +4219,24 @@ export default function App() {
 
     let cancelled = false;
     const fetchItems = async () => {
+      const filter = `board = "${currentBoard.id}"`;
+      let answered = false;
+      savedList(user.id, 'items', filter).then((saved) => {
+        if (cancelled || answered || !saved) return;
+        setItems(saved);
+        setLoadedBoardId(currentBoard.id);
+      });
       try {
-        const list = await pb.collection('items').getFullList({
-          filter: `board = "${currentBoard.id}"`,
-          sort: 'created',
-        });
+        const list = await pb.collection('items').getFullList({ filter, sort: 'created' });
+        answered = true;
         if (!cancelled) setItems(list);
       } catch (err) {
         console.error('Failed to load items:', err);
       }
-      if (!cancelled) setLoadedBoardId(currentBoard.id);
+      if (!cancelled) {
+        setLoadedBoardId(currentBoard.id);
+        setFreshBoardId(currentBoard.id);
+      }
     };
 
     fetchItems();
@@ -5923,7 +5942,7 @@ export default function App() {
             <div className="relative">
               <BellButton
                 rows={activity}
-                ready={Boolean(currentBoard) && !giftsLoading}
+                ready={Boolean(currentBoard) && (tourOn || freshBoardId === currentBoard.id)}
                 storeKey={`velvet_bell_${currentBoard?.id || ''}_${user?.id || ''}`}
                 open={showActivity}
                 onToggle={() => setShowActivity((v) => !v)}
