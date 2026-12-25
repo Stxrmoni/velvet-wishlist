@@ -1,6 +1,6 @@
 // Shared helper for kids_guard.pb.js (not a hook file itself).
 // Fields that make up a gift's content (as opposed to claims/comments/splits).
-const CONTENT_FIELDS = ["title", "link", "notes", "currentPrice", "originalPrice", "imageUrl", "photo", "isMostWanted", "recipientProfile"];
+const CONTENT_FIELDS = ["title", "link", "notes", "currentPrice", "originalPrice", "imageUrl", "photo", "isMostWanted", "recipientProfile", "sortOrder"];
 
 module.exports = {
   contentChanged(rec) {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from '
 import { createPortal } from 'react-dom';
 import PocketBase from 'pocketbase';
 import { sceneUrl } from './scenes.js';
+import { wipeFrom, RollingNumber, DecodeText, DrawnCheck, FaceStack, Toaster, toast, SwipeRow, foldAway, applyDepth, useDragOrder } from './motion.jsx';
 import {
   EyeOff,
   Check,
@@ -9,7 +10,6 @@ import {
   ExternalLink,
   Copy,
   Lock,
-  Sparkles,
   Trash2,
   Pencil,
   ChevronLeft,
@@ -18,7 +18,6 @@ import {
   ArrowRight,
   Cake,
   TrendingDown,
-  FolderKanban,
   DollarSign,
   Loader2,
   Palette,
@@ -37,8 +36,6 @@ import {
   Menu,
   Camera,
   Gift,
-  Users,
-  Settings2,
   ChevronUp,
   ChevronDown,
   Shirt,
@@ -50,6 +47,7 @@ import {
   KeyRound,
   FileUp,
   Compass,
+  GripVertical,
 } from 'lucide-react';
 
 const PB_URL =
@@ -64,13 +62,6 @@ pb.autoCancellation(false);
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_INDEX = Object.fromEntries(MONTHS.map((m, idx) => [m.toLowerCase(), idx]));
 
-const SHARE_OPTIONS = [
-  { label: 'Full (1/1)', denom: 1 },
-  { label: 'Half (1/2)', denom: 2 },
-  { label: 'Third (1/3)', denom: 3 },
-  { label: 'Quarter (1/4)', denom: 4 },
-];
-
 const MAX_MOST_WANTED = 3;
 
 const SORT_OPTIONS = [
@@ -78,6 +69,7 @@ const SORT_OPTIONS = [
   { id: 'oldest', label: 'Oldest First', short: 'Oldest' },
   { id: 'price-asc', label: 'Price: Low → High', short: 'Price ↑' },
   { id: 'price-desc', label: 'Price: High → Low', short: 'Price ↓' },
+  { id: 'custom', label: 'My order (drag to arrange)', short: 'My order' },
 ];
 
 const THEME_CATEGORIES = [
@@ -775,6 +767,42 @@ function toFormData(obj) {
   return fd;
 }
 
+// One full-width box per answer: the label sits inside it and any problem shows right under it.
+const Field = ({ label, error, hint, children }) => (
+  <div>
+    <label className="vw-field" data-bad={error ? '' : undefined}>
+      <span className="vw-field-label">{label}</span>
+      {children}
+    </label>
+    {error ? (
+      <p role="alert" className="mt-1 px-1 text-xs text-rose-600">{error}</p>
+    ) : (
+      hint && <p style={{ color: 'var(--vw-muted)' }} className="mt-1 px-1 text-xs flex items-center gap-1.5">{hint}</p>
+    )}
+  </div>
+);
+
+// Two icons in one spot that fade into each other instead of swapping.
+const SwapIcon = ({ on, off: Off, onIcon: On, className = 'w-4 h-4', onClass = '' }) => (
+  <span aria-hidden="true" className={`vw-swap ${className}`} data-on={on ? '' : undefined}>
+    <Off className="w-full h-full" />
+    <On className={`w-full h-full ${onClass}`} />
+  </span>
+);
+
+// Grey shapes the size of real gifts, so a slow load never looks like an empty list.
+const GiftSkeletons = () => (
+  <div role="status" aria-label="Loading gifts" className="space-y-3">
+    {[62, 44, 54].map((w) => (
+      <div key={w} style={{ borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }} className="border p-4 space-y-3">
+        <div className="vw-skel h-4" style={{ width: `${w}%` }} />
+        <div className="vw-skel h-4 w-1/4" />
+        <div className="vw-skel h-11" />
+      </div>
+    ))}
+  </div>
+);
+
 const PhotoPicker = memo(function PhotoPicker({ file, existingUrl, onPick, onClear, onError }) {
   const inputRef = useRef(null);
   const [preview, setPreview] = useState('');
@@ -817,14 +845,14 @@ const PhotoPicker = memo(function PhotoPicker({ file, existingUrl, onPick, onCle
           color: 'var(--vw-muted)',
           borderRadius: 'var(--vw-r-btn)',
         }}
-        className="w-9 h-9 border flex items-center justify-center overflow-hidden cursor-pointer"
+        className="w-[54px] h-[54px] border flex items-center justify-center overflow-hidden cursor-pointer"
       >
         {busy ? (
           <Loader2 className="w-4 h-4 animate-spin" />
         ) : shown ? (
           <img src={shown} alt="" className="w-full h-full object-cover" />
         ) : (
-          <Camera className="w-4 h-4" />
+          <Camera className="w-5 h-5" />
         )}
       </button>
       {shown && !busy && (
@@ -857,7 +885,8 @@ function normalizeUrl(url) {
   const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(withProtocol);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    // Some browsers turn "not a link" into an address with %20 in it, so ask for a real site name.
+    if (/^https?:$/.test(parsed.protocol) && /^[^\s%]+\.[^\s%]+$/.test(parsed.hostname)) {
       return { valid: true, value: parsed.href };
     }
     return { valid: false, value: '' };
@@ -1226,19 +1255,37 @@ function ShoppingListSheet({ items, columns, me, onClose, onOpenList, onBought, 
     }
   };
 
-  const btn = 'px-3 min-h-9 text-xs font-medium cursor-pointer disabled:opacity-50';
   const renderRow = (r) => {
     const { it, m } = r;
     const otherBought = Boolean(m.buyerId) && !m.iAmBuyer;
+    const go = { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' };
+    const back = { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)' };
+    const swipe = r.bought
+      ? [
+          { label: 'Undo', style: back, run: () => run(it.id, onUndo, it) },
+          { label: 'Given', style: go, run: () => run(it.id, onGiven, it) },
+        ]
+      : otherBought
+      ? [{ label: 'I paid', style: go, run: () => run(it.id, onPaid, it) }]
+      : [{ label: 'Bought', style: go, run: () => run(it.id, onBought, it) }];
     return (
-      <li key={it.id} style={{ borderColor: 'var(--vw-border)' }} className="py-3 border-b last:border-b-0">
-        <div className="flex items-start justify-between gap-3">
+      <li key={it.id} style={{ borderColor: 'var(--vw-border)' }} className="border-b last:border-b-0">
+        <SwipeRow actions={swipe} fullSwipe={!r.bought && !otherBought} disabled={busyId === it.id}>
+        <div className="py-2">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => r.colIdx >= 0 && onOpenList(r.colIdx)}
-            className="text-left min-w-0 cursor-pointer"
+            className="flex-1 min-h-11 text-left min-w-0 cursor-pointer"
           >
-            <span className="block text-sm font-medium leading-snug">{it.title}</span>
+            <span className="flex items-start gap-1.5 text-sm font-medium leading-snug">
+              {r.bought && (
+                <span style={{ color: 'var(--vw-good)' }} className="shrink-0">
+                  <DrawnCheck className="w-4 h-4 mt-px" />
+                </span>
+              )}
+              <span className="min-w-0 wrap-anywhere">{it.title}</span>
+            </span>
             <span style={{ color: 'var(--vw-muted)' }} className="block text-xs mt-0.5">
               for {r.who}
               {r.share ? ` · ${r.share}` : ''}
@@ -1252,63 +1299,40 @@ function ShoppingListSheet({ items, columns, me, onClose, onOpenList, onBought, 
               rel="noopener noreferrer"
               aria-label={`Open ${it.title}`}
               style={{ color: 'var(--vw-muted)' }}
-              className="shrink-0 p-1.5 -m-1.5"
+              className="shrink-0 w-11 h-11 flex items-center justify-center"
             >
               <ExternalLink className="w-4 h-4" />
             </a>
           )}
+          {r.bought && (
+            <button
+              type="button"
+              disabled={busyId === it.id}
+              onClick={() => run(it.id, onUndo, it)}
+              style={{ color: 'var(--vw-muted)' }}
+              className="px-3 min-h-11 text-sm underline underline-offset-2 cursor-pointer shrink-0 disabled:opacity-50"
+            >
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busyId === it.id}
+            aria-busy={busyId === it.id}
+            onClick={() => run(it.id, r.bought ? onGiven : otherBought ? onPaid : onBought, it)}
+            style={{ ...go, borderRadius: 'var(--vw-r-btn)' }}
+            className="px-4 min-h-11 text-sm font-medium cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            {r.bought ? 'Mark given' : otherBought ? 'I paid' : 'I bought it'}
+          </button>
         </div>
         {otherBought && (
           <p style={{ color: 'var(--vw-muted)' }} className="text-xs mt-1">
             {m.buyerName} bought it{!r.bought && r.amount !== null ? `. You owe ${formatMoney(r.amount)}` : ''}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-2 mt-2">
-          {!r.bought && !otherBought && (
-            <button
-              type="button"
-              disabled={busyId === it.id}
-              onClick={() => run(it.id, onBought, it)}
-              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
-              className={btn}
-            >
-              I bought it
-            </button>
-          )}
-          {!r.bought && otherBought && (
-            <button
-              type="button"
-              disabled={busyId === it.id}
-              onClick={() => run(it.id, onPaid, it)}
-              style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
-              className={btn}
-            >
-              I paid {m.buyerName}
-            </button>
-          )}
-          {r.bought && (
-            <>
-              <button
-                type="button"
-                disabled={busyId === it.id}
-                onClick={() => run(it.id, onGiven, it)}
-                style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderRadius: 'var(--vw-r-btn)' }}
-                className={btn}
-              >
-                Mark as given
-              </button>
-              <button
-                type="button"
-                disabled={busyId === it.id}
-                onClick={() => run(it.id, onUndo, it)}
-                style={{ color: 'var(--vw-muted)' }}
-                className="px-2 min-h-9 text-xs underline cursor-pointer disabled:opacity-50"
-              >
-                Undo
-              </button>
-            </>
-          )}
         </div>
+        </SwipeRow>
       </li>
     );
   };
@@ -1337,7 +1361,13 @@ function ShoppingListSheet({ items, columns, me, onClose, onOpenList, onBought, 
                 ? 'What you\'ve said you\'ll get'
                 : toBuy.length === 0
                 ? 'All bought. Nice.'
-                : `${toBuy.length} to buy${total > 0 ? ` · about ${formatMoney(total)}` : ''}${noPrice > 0 && total > 0 ? ` + ${noPrice} with no price` : ''}`}
+                : (
+                  <>
+                    <RollingNumber value={toBuy.length} /> to buy
+                    {total > 0 && <> · about <RollingNumber value={formatMoney(total)} /></>}
+                    {noPrice > 0 && total > 0 ? ` + ${noPrice} with no price` : ''}
+                  </>
+                )}
             </p>
           </div>
           <button type="button" onClick={onClose} style={{ color: 'var(--vw-muted)' }} className="hit text-sm min-h-9 px-1 cursor-pointer shrink-0">
@@ -1500,7 +1530,7 @@ function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
                   {revealed ? (
                     <>
                       <span style={{ color: 'var(--vw-muted)' }} className="block text-xs mb-1">You're giving to</span>
-                      <span className="block text-2xl font-bold">{nameOf(mine.receiver)}</span>
+                      <span className="block text-2xl font-bold"><DecodeText text={nameOf(mine.receiver)} /></span>
                       <span style={{ color: 'var(--vw-muted)' }} className="block text-[11px] mt-2">Tap to hide</span>
                     </>
                   ) : (
@@ -1610,7 +1640,7 @@ function SantaSheet({ board, members, me, isManager, onClose, onOpenList }) {
                 </div>
               </details>
 
-              <button type="button" onClick={doDraw} disabled={busy || picked.length < 3} style={btnPrimary} className="w-full py-2.5 font-semibold disabled:opacity-40 cursor-pointer">
+              <button type="button" onClick={doDraw} disabled={busy || picked.length < 3} style={btnPrimary} className="w-full py-2.5 font-semibold disabled:opacity-40 min-h-12 cursor-pointer">
                 {busy ? 'Drawing...' : picked.length < 3 ? 'Pick at least 3 people' : 'Draw names'}
               </button>
             </>
@@ -1852,31 +1882,24 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
       setSaving(false);
     }
   };
-  const inputStyle = {
-    backgroundColor: 'var(--vw-input)',
-    borderColor: 'var(--vw-border)',
-    color: 'var(--vw-text)',
-    borderRadius: 'var(--vw-r-btn)',
-  };
-
   return (
-    <div className="shrink-0 px-5 pt-3 text-xs">
+    <div className="shrink-0 px-5 pt-2 text-sm">
       <button
         type="button"
         data-tour="profile"
         aria-expanded={open}
         onClick={() => (has || editing ? setOpen((o) => !o) : startEdit())}
-        className="hit w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="w-full min-h-11 flex items-center justify-between gap-2 text-left text-sm cursor-pointer"
       >
-        <span className="flex items-center gap-1.5 font-medium">
-          <Shirt style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
+        <span className="flex items-center gap-2 font-medium">
+          <Shirt style={{ color: 'var(--vw-accent)' }} className="w-4 h-4" />
           {has ? 'Sizes & likes' : member.isKid ? 'Add sizes & likes' : 'Add your sizes & likes'}
         </span>
         {has && (open ? <ChevronUp className="w-3.5 h-3.5 opacity-60" /> : <ChevronDown className="w-3.5 h-3.5 opacity-60" />)}
       </button>
 
       {open && !editing && (
-        <div className="mt-2 space-y-1 leading-relaxed">
+        <div className="mt-1 space-y-1 leading-relaxed">
           {hasFit && (
             <div className="grid grid-cols-3 gap-1.5">
               {FIT_FIELDS.filter(([k]) => (member[k] || '').trim()).map(([k, label]) => (
@@ -1910,7 +1933,7 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
             </p>
           )}
           {canEdit && (
-            <button type="button" onClick={startEdit} className="underline opacity-75 hover:opacity-100 cursor-pointer">
+            <button type="button" onClick={startEdit} className="min-h-11 pr-4 underline underline-offset-2 opacity-75 hover:opacity-100 cursor-pointer">
               Edit
             </button>
           )}
@@ -1918,11 +1941,10 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
       )}
 
       {editing && (
-        <form onSubmit={save} className="mt-2 space-y-1.5">
-          <div className="grid grid-cols-3 gap-1.5">
+        <form onSubmit={save} className="mt-1 space-y-2">
+          <div className="grid grid-cols-3 gap-2">
             {FIT_FIELDS.map(([k, label, ph]) => (
-              <label key={k} className="block">
-                <span style={{ color: 'var(--vw-muted)' }} className="block text-[10px] font-semibold uppercase tracking-wide mb-0.5">{label}</span>
+              <Field key={k} label={label}>
                 <input
                   type="text"
                   value={fit[k]}
@@ -1930,63 +1952,38 @@ const ColumnProfile = memo(function ColumnProfile({ member, canEdit, onSave }) {
                   onChange={(e) => setFit((f) => ({ ...f, [k]: e.target.value }))}
                   placeholder={ph}
                   aria-label={`${label} size`}
-                  style={inputStyle}
-                  className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
                 />
-              </label>
+              </Field>
             ))}
           </div>
           {member.sizes && (
-            <input
-              type="text"
-              value={sizes}
-              maxLength={400}
-              onChange={(e) => setSizes(e.target.value)}
-              placeholder="Other sizes (clear to remove)"
-              aria-label="Other sizes"
-              style={inputStyle}
-              className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-            />
+            <Field label="Other sizes (clear to remove)">
+              <input type="text" value={sizes} maxLength={400} onChange={(e) => setSizes(e.target.value)} />
+            </Field>
           )}
-          <input
-            type="text"
-            value={likes}
-            maxLength={600}
-            onChange={(e) => setLikes(e.target.value)}
-            placeholder="Likes and favourites"
-            aria-label="Likes"
-            style={inputStyle}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-          <input
-            type="text"
-            value={dislikes}
-            maxLength={600}
-            onChange={(e) => setDislikes(e.target.value)}
-            placeholder="Dislikes and things to avoid"
-            aria-label="Dislikes"
-            style={inputStyle}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-          {error && <p className="text-rose-600">{error}</p>}
-          <div className="flex gap-1.5">
-            <button
-              type="submit"
-              disabled={saving}
-              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
-              className="flex-1 py-1.5 font-medium disabled:opacity-50 cursor-pointer"
-            >
-              {saving ? 'Saving...' : 'Save'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditing(false)}
-              style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-btn)' }}
-              className="px-3 py-1.5 border font-medium cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
+          <Field label="Likes">
+            <input type="text" value={likes} maxLength={600} onChange={(e) => setLikes(e.target.value)} placeholder="Favourite things" />
+          </Field>
+          <Field label="Dislikes" error={error}>
+            <input type="text" value={dislikes} maxLength={600} onChange={(e) => setDislikes(e.target.value)} placeholder="Things to avoid" />
+          </Field>
+          <button
+            type="submit"
+            disabled={saving}
+            aria-busy={saving}
+            style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+            className="vw-btn w-full"
+          >
+            {saving ? 'Saving...' : 'Save'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditing(false)}
+            style={{ color: 'var(--vw-muted)' }}
+            className="w-full min-h-11 cursor-pointer"
+          >
+            Cancel
+          </button>
         </form>
       )}
     </div>
@@ -2420,6 +2417,7 @@ const GiftColumn = memo(function GiftColumn({
   onDeleteMessage,
   easyMode,
   newIds,
+  loading,
   onSaveProfile,
   onMarkBought,
   onPayBuyer,
@@ -2441,7 +2439,11 @@ const GiftColumn = memo(function GiftColumn({
 
   const bdayInfo = useMemo(() => getBirthdayCountdown(member.birthday), [member.birthday]);
 
-  const [sortBy, setSortBy] = useState('newest');
+  // Until you pick a sort yourself, a list its owner has arranged shows in their order.
+  const [pickedSort, setSortBy] = useState('');
+  const arranged = items.some((i) => i.sortOrder > 0);
+  const sortBy = pickedSort || (arranged ? 'custom' : 'newest');
+  const [draftOrder, setDraftOrder] = useState(null); // ids, while a new order is being saved
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
@@ -2454,6 +2456,8 @@ const GiftColumn = memo(function GiftColumn({
   const [selectedDenom, setSelectedDenom] = useState(1);
   const [submitting, setSubmitting] = useState(false);
   const [columnError, setColumnError] = useState('');
+  const [fieldError, setFieldError] = useState({}); // { link, price }: shown under that box
+  const [starNow, setStarNow] = useState({}); // stars show straight away, before the server answers
   const [busyItemId, setBusyItemId] = useState('');
 
   const [editingItemId, setEditingItemId] = useState('');
@@ -2538,6 +2542,11 @@ const GiftColumn = memo(function GiftColumn({
   const allVisibleItems = useMemo(() => {
     const filtered = isSpoilerProtectedForMe ? items.filter((item) => !item.isSecret) : [...items];
     filtered.sort((a, b) => {
+      if (sortBy === 'custom' && (draftOrder || arranged)) {
+        // Gifts added since the list was arranged have no place yet: newest first, at the top.
+        const place = (i) => (draftOrder ? draftOrder.indexOf(i.id) + 1 : i.sortOrder || 0);
+        return place(a) - place(b) || new Date(b.created || 0) - new Date(a.created || 0);
+      }
       if (Boolean(a.isMostWanted) !== Boolean(b.isMostWanted)) return a.isMostWanted ? -1 : 1;
       if (sortBy === 'oldest') {
         return new Date(a.created || 0) - new Date(b.created || 0);
@@ -2555,13 +2564,47 @@ const GiftColumn = memo(function GiftColumn({
       return new Date(b.created || 0) - new Date(a.created || 0);
     });
     return filtered;
-  }, [items, isSpoilerProtectedForMe, sortBy]);
+  }, [items, isSpoilerProtectedForMe, sortBy, arranged, draftOrder]);
   const visibleItems = useMemo(() => allVisibleItems.filter((i) => !i.givenYear), [allVisibleItems]);
   const givenItems = useMemo(
     () => allVisibleItems.filter((i) => i.givenYear).sort((a, b) => b.givenYear - a.givenYear),
     [allVisibleItems]
   );
   const [showGiven, setShowGiven] = useState(false);
+
+  const canArrange = canEditColumnItems && sortBy === 'custom' && !selectMode && !easyMode && visibleItems.length > 1;
+  const saveOrder = async (ids, movedId) => {
+    setDraftOrder(ids);
+    setColumnError('');
+    const at = ids.indexOf(movedId);
+    const placeOf = (id) => (id ? items.find((i) => i.id === id)?.sortOrder || 0 : 0);
+    const before = placeOf(ids[at - 1]);
+    const after = at + 1 < ids.length ? placeOf(ids[at + 1]) : before + 2;
+    const between = (before + after) / 2;
+    // Usually only the moved gift needs saving; the first time, every gift gets a place.
+    const everyPlaced = ids.every((id) => id === movedId || placeOf(id) > 0);
+    const changes =
+      everyPlaced && between - before > 0.001 && after - between > 0.001
+        ? [[movedId, between]]
+        : ids.map((id, i) => [id, i + 1]).filter(([id, n]) => placeOf(id) !== n);
+    try {
+      await Promise.all(changes.map(([id, n]) => onEditItem(items.find((i) => i.id === id), { sortOrder: n })));
+    } catch (err) {
+      setColumnError(getErrorMessage(err));
+    } finally {
+      setDraftOrder(null);
+      setSavingOrder(false);
+    }
+  };
+  const [savingOrder, setSavingOrder] = useState(false);
+  const gripFor = useDragOrder({
+    ids: visibleItems.map((i) => i.id),
+    elementFor: (id) => document.getElementById(`gift-${id}`),
+    onDrop: (ids, movedId) => {
+      setSavingOrder(true);
+      saveOrder(ids, movedId);
+    },
+  });
   const [chatReq, setChatReq] = useState(null);
 
   // From a chat message back to the gift card: scroll to it and flash it.
@@ -2623,7 +2666,13 @@ const GiftColumn = memo(function GiftColumn({
     setBusyItemId('bulk');
     setColumnError('');
     try {
-      await onBulkDeleteItems(selectedIds);
+      const unfold = await foldAway(selectedIds.map((id) => document.getElementById(`gift-${id}`)));
+      try {
+        await onBulkDeleteItems(selectedIds);
+      } catch (err) {
+        unfold();
+        throw err;
+      }
       setSelectedIds([]);
       setSelectMode(false);
       setConfirmBulkDelete(false);
@@ -2642,12 +2691,17 @@ const GiftColumn = memo(function GiftColumn({
       return;
     }
     setColumnError('');
-    runItemAction(item.id, () => onEditItem(item, { isMostWanted: !item.isMostWanted }));
+    const next = !item.isMostWanted;
+    if (busyItemId) return;
+    setStarNow({ [item.id]: next });
+    runItemAction(item.id, () => onEditItem(item, { isMostWanted: next })).finally(() => setStarNow({}));
   };
 
   const startEditing = (item) => {
     if (!canEditColumnItems) return;
     setColumnError('');
+    setFieldError({});
+    setAdding(false);
     setConfirmDeleteId('');
     setEditingItemId(item.id);
     setEditPhoto(null);
@@ -2679,16 +2733,17 @@ const GiftColumn = memo(function GiftColumn({
     e.preventDefault();
     if (!canEditColumnItems || !editTitle.trim() || savingEdit) return;
     setColumnError('');
+    setFieldError({});
 
     const normalizedLink = normalizeUrl(editLink);
     if (!normalizedLink.valid) {
-      setColumnError('Please enter a valid web address (URL) or leave it blank.');
+      setFieldError({ link: "That doesn't look like a web address. Fix it or leave it blank." });
       return;
     }
 
     const nextPrice = parsePrice(editPrice);
     if (editPrice.trim() && nextPrice === null) {
-      setColumnError('Please enter a valid number for the price.');
+      setFieldError({ price: 'Use numbers only, like 24.99.' });
       return;
     }
 
@@ -2726,16 +2781,17 @@ const GiftColumn = memo(function GiftColumn({
     e.preventDefault();
     if (!title.trim() || submitting) return;
     setColumnError('');
+    setFieldError({});
 
     const normalizedLink = normalizeUrl(link);
     if (!normalizedLink.valid) {
-      setColumnError('Please enter a valid web address (URL) or leave it blank.');
+      setFieldError({ link: "That doesn't look like a web address. Fix it or leave it blank." });
       return;
     }
 
     const parsedPrice = parsePrice(price);
     if (price.trim() && parsedPrice === null) {
-      setColumnError('Please enter a valid number for the price.');
+      setFieldError({ price: 'Use numbers only, like 24.99.' });
       return;
     }
 
@@ -2774,6 +2830,16 @@ const GiftColumn = memo(function GiftColumn({
     }
   };
 
+  const deleteItem = async (id) => {
+    const unfold = await foldAway([document.getElementById(`gift-${id}`)]);
+    try {
+      await onDeleteItem(id);
+    } catch (err) {
+      unfold();
+      throw err;
+    }
+  };
+
   const runItemAction = async (itemId, actionFn) => {
     if (busyItemId) return;
     setColumnError('');
@@ -2801,7 +2867,7 @@ const GiftColumn = memo(function GiftColumn({
         bdayInfo?.isToday ? 'ring-2 ring-amber-400/60' : ''
       }`}
     >
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+      <div data-scroller className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
       <div
         style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)' }}
         className="px-5 pt-5 pb-3 border-b space-y-1.5"
@@ -2820,12 +2886,12 @@ const GiftColumn = memo(function GiftColumn({
 
         <div className="flex items-center justify-between gap-2 text-xs">
           <p style={{ color: 'var(--vw-muted)' }}>
-            {visibleItems.length} {visibleItems.length === 1 ? 'idea' : 'ideas'}
+            {loading ? 'Loading...' : <><RollingNumber value={visibleItems.length} /> {visibleItems.length === 1 ? 'idea' : 'ideas'}</>}
             {(() => {
               const sale = visibleItems.filter((i) => typeof i.currentPrice === 'number' && i.currentPrice > 0 && i.originalPrice > i.currentPrice).length;
               return sale > 0 ? <span style={{ color: 'var(--vw-good)' }} className="font-medium"> · {sale} on sale</span> : null;
             })()}
-            {isSpoilerProtectedForMe ? ' · claims hidden' : ''}
+            {isSpoilerProtectedForMe && <span className="block">Claims are hidden</span>}
             {member.imported ? ' · imported list' : isKid ? ` · ${isManagerOfKid ? 'child you manage' : 'child'}` : ''}
             {!isOwnList && member.birthday && !(bdayInfo?.isToday || bdayInfo?.isSoon) ? ` · ${member.birthday}` : ''}
           </p>
@@ -2844,9 +2910,9 @@ const GiftColumn = memo(function GiftColumn({
                     ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }
                     : { color: 'var(--vw-muted)' }
                 }
-                className="px-2 py-1 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                className="px-3 min-h-11 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <CheckSquare className="w-3 h-3" />
+                <CheckSquare className="w-3.5 h-3.5" />
                 <span>{selectMode ? 'Done' : 'Select'}</span>
               </button>
             )}
@@ -2857,11 +2923,11 @@ const GiftColumn = memo(function GiftColumn({
                   ? { backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }
                   : { color: 'var(--vw-muted)' }
               }
-              className={`relative items-center gap-1.5 px-3 py-2.5 rounded-lg border border-transparent ${easyMode ? 'hidden' : 'inline-flex'}`}
+              className={`relative items-center gap-1.5 pl-3 min-h-11 ${easyMode ? 'hidden' : 'inline-flex'}`}
             >
-              <ArrowUpDown className="w-3 h-3 opacity-80" />
-              <span className="text-[11px] font-medium leading-none">
-                {(SORT_OPTIONS.find((o) => o.id === sortBy) || SORT_OPTIONS[0]).short}
+              <ArrowUpDown className="w-3.5 h-3.5 opacity-80" />
+              <span className="text-xs font-medium leading-none whitespace-nowrap">
+                {sortBy === 'custom' && !canEditColumnItems ? 'Their order' : (SORT_OPTIONS.find((o) => o.id === sortBy) || SORT_OPTIONS[0]).short}
               </span>
               {/* Real select laid invisibly over the label: 16px so iOS doesn't zoom, but it looks small. */}
               <select
@@ -2870,9 +2936,9 @@ const GiftColumn = memo(function GiftColumn({
                 aria-label="Sort gifts"
                 className="absolute inset-0 w-full h-full opacity-0 text-base cursor-pointer"
               >
-                {SORT_OPTIONS.map((opt) => (
+                {SORT_OPTIONS.filter((opt) => opt.id !== 'custom' || canEditColumnItems || arranged).map((opt) => (
                   <option key={opt.id} value={opt.id} className="bg-neutral-900 text-white">
-                    {opt.label}
+                    {opt.id === 'custom' && !canEditColumnItems ? 'Their order' : opt.label}
                   </option>
                 ))}
               </select>
@@ -2882,19 +2948,26 @@ const GiftColumn = memo(function GiftColumn({
 
 
         <div className="flex items-stretch gap-2 pt-1.5">
-          {!adding && (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
-              className="min-h-11 flex-1 min-w-0 px-3 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:opacity-80"
-            >
-              {isOwnList || (isKid && isManagerOfKid) ? <Plus className="w-4 h-4 shrink-0" /> : <Lock className="w-4 h-4 shrink-0" />}
-              <span className="truncate">
-                {isOwnList ? 'Add to my wishlist' : isKid && isManagerOfKid ? `Add to ${member.name}'s list` : 'Log a secret gift'}
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              setFieldError({});
+              cancelEditing();
+              setAdding((v) => !v);
+            }}
+            aria-expanded={adding}
+            style={
+              adding
+                ? { backgroundColor: 'var(--vw-surface)', color: 'var(--vw-text)', borderRadius: 'var(--vw-r-btn)' }
+                : { backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }
+            }
+            className="vw-btn flex-1 min-w-0 px-3!"
+          >
+            <SwapIcon on={adding} off={isOwnList || (isKid && isManagerOfKid) ? Plus : Lock} onIcon={X} className="w-4 h-4" />
+            <span className="truncate">
+              {adding ? 'Cancel' : isOwnList ? 'Add to my wishlist' : isKid && isManagerOfKid ? `Add to ${member.name}'s list` : 'Log a secret gift'}
+            </span>
+          </button>
           {!isOwnList && (
             <ColumnChat
               compact
@@ -2913,9 +2986,110 @@ const GiftColumn = memo(function GiftColumn({
           )}
         </div>
       </div>
+      {adding && (
+        <form
+          ref={addFormRef}
+          onSubmit={handleSubmit}
+          style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)' }}
+          className="vw-reveal px-5 pt-3 border-b space-y-2"
+        >
+          {!canEditColumnItems && (
+            <p style={{ color: 'var(--vw-muted)' }} className="text-sm flex items-center gap-1.5 pb-1">
+              <EyeOff className="w-4 h-4 shrink-0" />
+              {member.name} won't see this.
+            </p>
+          )}
+          <Field
+            label="Link"
+            error={fieldError.link}
+            hint={
+              (looking || lookupMsg) && (
+                <>
+                  {looking && <Loader2 className="w-3 h-3 animate-spin shrink-0" />}
+                  {looking ? 'Looking up the details...' : lookupMsg}
+                </>
+              )
+            }
+          >
+            <input
+              type="text"
+              inputMode="url"
+              autoCapitalize="off"
+              autoCorrect="off"
+              placeholder="Paste one to fill in the rest"
+              value={link}
+              onChange={(e) => {
+                setLink(e.target.value);
+                lastLookedRef.current = '';
+              }}
+              onBlur={() => lookupLink(link, fillAdd)}
+              onPaste={(e) => {
+                const pasted = e.clipboardData?.getData('text') || '';
+                setTimeout(() => lookupLink(pasted, fillAdd), 0);
+              }}
+            />
+          </Field>
+          <div className="flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <Field label="Gift">
+                <input type="text" placeholder="What is it?" value={title} onChange={(e) => setTitle(e.target.value)} />
+              </Field>
+            </div>
+            <PhotoPicker
+              file={photo}
+              existingUrl={fetchedImage}
+              onPick={setPhoto}
+              onClear={() => {
+                setPhoto(null);
+                setFetchedImage('');
+              }}
+              onError={setColumnError}
+            />
+          </div>
+          <Field label="Price" error={fieldError.price}>
+            <input type="text" inputMode="decimal" placeholder="0.00" value={price} onChange={(e) => setPrice(sanitizePriceInput(e.target.value))} />
+          </Field>
+          <Field label="Size, colour or note">
+            <input type="text" placeholder="Optional" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          </Field>
+
+          {!canEditColumnItems && (
+            <div role="group" aria-label="How much you're getting" className="flex gap-2">
+              {[[1, 'All of it'], [2, 'Half'], [3, 'Third'], [4, 'Quarter']].map(([denom, label]) => (
+                <button
+                  key={denom}
+                  type="button"
+                  aria-pressed={selectedDenom === denom}
+                  onClick={() => setSelectedDenom(denom)}
+                  style={
+                    selectedDenom === denom
+                      ? { backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)', borderColor: 'var(--vw-accent)', borderRadius: 'var(--vw-r-btn)' }
+                      : { backgroundColor: 'transparent', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-btn)' }
+                  }
+                  className="flex-1 min-h-11 text-sm border whitespace-nowrap cursor-pointer"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div style={{ backgroundColor: 'var(--vw-card)' }} className="sticky bottom-0 pt-1 pb-4">
+            <button
+              type="submit"
+              disabled={!title.trim() || submitting}
+              aria-busy={submitting}
+              style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+              className="vw-btn w-full"
+            >
+              {submitting ? 'Saving...' : 'Add gift'}
+            </button>
+          </div>
+        </form>
+      )}
+      {selectMode && canEditColumnItems && (
       <div style={{ backgroundColor: 'var(--vw-card)' }} className="sticky top-0 z-10 px-3 py-2">
-        {selectMode && canEditColumnItems && (
-          <div style={{ backgroundColor: 'var(--vw-surface)' }} className="pt-1 flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-xl">
+          <div style={{ backgroundColor: 'var(--vw-surface)' }} className="flex items-center justify-between gap-2 text-sm pl-3 pr-1.5 py-1 rounded-xl">
             <button
               type="button"
               onClick={() =>
@@ -2923,9 +3097,9 @@ const GiftColumn = memo(function GiftColumn({
                   selectedIds.length === visibleItems.length ? [] : visibleItems.map((i) => i.id)
                 )
               }
-              className="text-[11px] underline cursor-pointer"
+              className="min-h-11 pr-3 underline underline-offset-2 cursor-pointer"
             >
-              {selectedIds.length === visibleItems.length ? 'Clear All' : 'Select All'}
+              {selectedIds.length === visibleItems.length ? 'Clear' : 'Select all'}
             </button>
 
             {selectedIds.length > 0 && (
@@ -2935,15 +3109,15 @@ const GiftColumn = memo(function GiftColumn({
                     type="button"
                     disabled={busyItemId === 'bulk'}
                     onClick={handleBulkDelete}
-                    className="hit-tight px-2 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                    className="px-3 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-semibold cursor-pointer"
                   >
-                    {busyItemId === 'bulk' ? 'Deleting...' : `Confirm Delete (${selectedIds.length})`}
+                    {busyItemId === 'bulk' ? 'Deleting...' : `Yes, delete ${selectedIds.length}`}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmBulkDelete(false)}
                     style={{ backgroundColor: 'var(--vw-card)' }}
-                    className="px-2 py-1 rounded-lg text-[11px] cursor-pointer"
+                    className="px-3 min-h-11 rounded-lg text-sm cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -2952,16 +3126,16 @@ const GiftColumn = memo(function GiftColumn({
                 <button
                   type="button"
                   onClick={() => setConfirmBulkDelete(true)}
-                  className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-3 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Trash2 className="w-3 h-3" />
+                  <Trash2 className="w-4 h-4" />
                   <span>Delete ({selectedIds.length})</span>
                 </button>
               )
             )}
           </div>
-        )}
       </div>
+      )}
       <ColumnProfile member={member} canEdit={isOwnList || isManagerOfKid} onSave={onSaveProfile} />
 
       {columnError && (
@@ -2979,7 +3153,9 @@ const GiftColumn = memo(function GiftColumn({
       )}
 
       <div className="p-4 space-y-3">
-        {visibleItems.length === 0 ? (
+        {loading ? (
+          <GiftSkeletons />
+        ) : visibleItems.length === 0 ? (
           <div
             style={{
               borderColor: 'var(--vw-border)',
@@ -2987,13 +3163,13 @@ const GiftColumn = memo(function GiftColumn({
               backgroundColor: 'var(--vw-card)',
               borderRadius: 'var(--vw-r-inner)',
             }}
-            className="text-center py-8 px-4 text-xs border border-dashed opacity-85"
+            className="text-center py-8 px-4 text-sm border border-dashed"
           >
             {isOwnList
-              ? 'Your wishlist is empty. Add something you would love below!'
+              ? 'Nothing here yet. Add something you would love.'
               : isKid && isManagerOfKid
-              ? `No gifts on ${member.name}'s account yet. Add ideas below!`
-              : `No ideas on ${member.name}'s list yet. Add a secret idea below!`}
+              ? `Nothing on ${member.name}'s list yet. Add the first idea.`
+              : `${member.name} hasn't added anything yet. You can still log a secret gift.`}
           </div>
         ) : (
           visibleItems.map((item) => {
@@ -3018,6 +3194,7 @@ const GiftColumn = memo(function GiftColumn({
               ? Math.max(1, Math.round(((item.originalPrice - item.currentPrice) / item.originalPrice) * 100))
               : 0;
             const isBusy = busyItemId === item.id;
+            const starred = starNow[item.id] ?? Boolean(item.isMostWanted);
 
             return (
               <div
@@ -3025,10 +3202,10 @@ const GiftColumn = memo(function GiftColumn({
                 id={`gift-${item.id}`}
                 style={{
                   backgroundColor: 'var(--vw-card)',
-                  borderColor: isSelected ? 'var(--vw-accent)' : item.isMostWanted ? '#F59E0B' : 'var(--vw-border)',
+                  borderColor: isSelected ? 'var(--vw-accent)' : starred ? '#F59E0B' : 'var(--vw-border)',
                   borderRadius: 'var(--vw-r-inner)',
                 }}
-                className={`border transition overflow-hidden ${summary.isFullyClaimed && !summary.myClaim ? 'opacity-70' : ''} ${
+                className={`border transition ${isEditing ? '' : 'overflow-hidden'} ${summary.isFullyClaimed && !summary.myClaim ? 'opacity-70' : ''} ${
                   isSelected ? 'ring-2 ring-amber-400/50' : ''
                 }`}
               >
@@ -3041,37 +3218,26 @@ const GiftColumn = memo(function GiftColumn({
                         cancelEditing();
                       }
                     }}
-                    className="p-3 space-y-2"
+                    className="vw-reveal p-4 space-y-2"
                   >
-                    <div className="flex items-center justify-between">
-                      <span style={{ color: 'var(--vw-text)' }} className="text-[11px] font-semibold">
-                        {isOwnList ? 'Editing My Gift Idea' : `Editing ${member.name}'s Gift`}
-                      </span>
+                    <div className="flex items-center justify-between -mt-2">
+                      <span style={{ color: 'var(--vw-text)' }} className="text-sm font-semibold">Edit gift</span>
                       <button
                         type="button"
                         onClick={cancelEditing}
-                        aria-label="Cancel edit"
-                        className="p-1 rounded hover:bg-black/10 cursor-pointer"
+                        style={{ color: 'var(--vw-muted)' }}
+                        className="min-h-11 pl-4 text-sm cursor-pointer"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        Cancel
                       </button>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        ref={editTitleInputRef}
-                        type="text"
-                        value={editTitle}
-                        onChange={(e) => setEditTitle(e.target.value)}
-                        placeholder="Gift idea name..."
-                        style={{
-                          backgroundColor: 'var(--vw-input)',
-                          borderColor: 'var(--vw-border)',
-                          color: 'var(--vw-text)',
-                          borderRadius: 'var(--vw-r-btn)',
-                        }}
-                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-                      />
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <Field label="Gift">
+                          <input ref={editTitleInputRef} type="text" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+                        </Field>
+                      </div>
                       <PhotoPicker
                         file={editPhoto}
                         existingUrl={!editPhotoRemoved && item.photo ? itemImage(item) : ''}
@@ -3086,80 +3252,37 @@ const GiftColumn = memo(function GiftColumn({
                         onError={setColumnError}
                       />
                     </div>
-
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <Field label="Price" error={fieldError.price}>
+                      <input type="text" inputMode="decimal" value={editPrice} onChange={(e) => setEditPrice(sanitizePriceInput(e.target.value))} placeholder="0.00" />
+                    </Field>
+                    <Field label="Size, colour or note">
+                      <input type="text" value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder="Optional" />
+                    </Field>
+                    <Field label="Link" error={fieldError.link}>
                       <input
                         type="text"
+                        inputMode="url"
+                        autoCapitalize="off"
+                        autoCorrect="off"
                         value={editLink}
                         onChange={(e) => {
                           setEditLink(e.target.value);
                           lastLookedRef.current = '';
                         }}
                         onBlur={() => lookupLink(editLink, fillEdit)}
-                        placeholder="Product URL"
-                        style={{
-                          backgroundColor: 'var(--vw-input)',
-                          borderColor: 'var(--vw-border)',
-                          color: 'var(--vw-text)',
-                          borderRadius: 'var(--vw-r-btn)',
-                        }}
-                        className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
+                        placeholder="Optional"
                       />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={editPrice}
-                        onChange={(e) => setEditPrice(sanitizePriceInput(e.target.value))}
-                        placeholder="Price"
-                        style={{
-                          backgroundColor: 'var(--vw-input)',
-                          borderColor: 'var(--vw-border)',
-                          color: 'var(--vw-text)',
-                          borderRadius: 'var(--vw-r-btn)',
-                        }}
-                        className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-                      />
-                    </div>
+                    </Field>
 
-                    <input
-                      type="text"
-                      value={editNotes}
-                      onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="Size / color / note"
-                      style={{
-                        backgroundColor: 'var(--vw-input)',
-                        borderColor: 'var(--vw-border)',
-                        color: 'var(--vw-text)',
-                        borderRadius: 'var(--vw-r-btn)',
-                      }}
-                      className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-                    />
-
-                    <div className="flex items-center gap-1.5 pt-0.5">
+                    <div style={{ backgroundColor: 'var(--vw-card)' }} className="sticky bottom-0 py-2 -mb-2">
                       <button
                         type="submit"
                         disabled={!editTitle.trim() || savingEdit}
-                        style={{
-                          backgroundColor: 'var(--vw-primary)',
-                          color: '#FFFFFF',
-                          borderRadius: 'var(--vw-r-btn)',
-                        }}
-                        className="flex-1 py-1.5 px-2.5 text-xs font-medium disabled:opacity-40 cursor-pointer"
+                        aria-busy={savingEdit}
+                        style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF', borderRadius: 'var(--vw-r-btn)' }}
+                        className="vw-btn w-full"
                       >
-                        {savingEdit ? 'Saving...' : 'Save Changes'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelEditing}
-                        style={{
-                          backgroundColor: 'var(--vw-surface)',
-                          color: 'var(--vw-text)',
-                          borderColor: 'var(--vw-border)',
-                          borderRadius: 'var(--vw-r-btn)',
-                        }}
-                        className="py-1.5 px-2.5 text-xs font-medium border cursor-pointer"
-                      >
-                        Cancel
+                        {savingEdit ? 'Saving...' : 'Save'}
                       </button>
                     </div>
                   </form>
@@ -3167,7 +3290,7 @@ const GiftColumn = memo(function GiftColumn({
                   <>
                     <div
                       onClick={selectMode && canEditColumnItems ? () => toggleSelectId(item.id) : undefined}
-                      className={`p-4 ${selectMode && canEditColumnItems ? 'cursor-pointer' : ''}`}
+                      className={`p-4 ${canEditColumnItems ? 'pb-1' : ''} ${selectMode && canEditColumnItems ? 'cursor-pointer' : ''}`}
                     >
                       <div className="flex items-start gap-2.5">
                         {selectMode && canEditColumnItems && (
@@ -3197,9 +3320,9 @@ const GiftColumn = memo(function GiftColumn({
                         )}
 
                         <div className="flex-1 min-w-0">
-                          {((item.isMostWanted && !item.isSecret) || newIds?.has(item.id)) && (
+                          {((item.isMostWanted && !item.isSecret && !canEditColumnItems) || newIds?.has(item.id)) && (
                             <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                              {item.isMostWanted && !item.isSecret && (
+                              {item.isMostWanted && !item.isSecret && !canEditColumnItems && (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600">
                                   <Star className="w-3 h-3 fill-current" />
                                   Most wanted
@@ -3218,7 +3341,7 @@ const GiftColumn = memo(function GiftColumn({
                               <div className="flex items-start justify-between gap-2">
                                 <h3
                                   style={{ color: 'var(--vw-text)' }}
-                                  className={`font-medium text-sm leading-snug group-hover:underline ${
+                                  className={`font-medium text-base leading-snug group-hover:underline ${
                                     summary.isFullyClaimed ? 'line-through opacity-75' : ''
                                   }`}
                                 >
@@ -3239,7 +3362,7 @@ const GiftColumn = memo(function GiftColumn({
                           ) : (
                             <h3
                               style={{ color: 'var(--vw-text)' }}
-                              className={`font-medium text-sm leading-snug ${
+                              className={`font-medium text-base leading-snug ${
                                 summary.isFullyClaimed ? 'line-through opacity-75' : ''
                               }`}
                             >
@@ -3250,7 +3373,7 @@ const GiftColumn = memo(function GiftColumn({
                           {hasCurrentPrice && (
                             <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span style={{ color: 'var(--vw-text)' }} className="text-base font-bold leading-none tabular-nums">
-                                ${item.currentPrice.toFixed(2)}
+                                <RollingNumber value={`$${item.currentPrice.toFixed(2)}`} />
                               </span>
                               {hasPriceDrop && (
                                 <>
@@ -3285,6 +3408,18 @@ const GiftColumn = memo(function GiftColumn({
                             </p>
                           )}
                         </div>
+                        {canArrange && (
+                          <button
+                            type="button"
+                            disabled={savingOrder}
+                            aria-label={`Move ${item.title}. Drag, or use the arrow keys`}
+                            {...gripFor(item.id)}
+                            style={{ color: 'var(--vw-muted)', touchAction: 'none' }}
+                            className="shrink-0 w-11 h-11 -mr-3 -mt-2.5 -mb-4 flex items-center justify-center cursor-grab active:cursor-grabbing select-none"
+                          >
+                            <GripVertical className="w-5 h-5" />
+                          </button>
+                        )}
                       </div>
 
                       {!isSpoilerProtectedForMe && item.isSecret && (
@@ -3294,13 +3429,19 @@ const GiftColumn = memo(function GiftColumn({
                             className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full"
                           >
                             <Lock style={{ color: 'var(--vw-accent)' }} className="w-3 h-3" />
-                            Secret Off-List Gift (Hidden from {member.name})
+                            Hidden from {member.name}
                           </span>
                         </div>
                       )}
 
                       {!isSpoilerProtectedForMe && (summary.myClaim || summary.others.length > 0) && (
-                        <p style={{ color: 'var(--vw-muted)' }} className="mt-3 text-xs">
+                        <div style={{ color: 'var(--vw-muted)' }} className="mt-3 text-xs flex items-center gap-2">
+                          {summary.others.length + (summary.myClaim ? 1 : 0) > 1 && (
+                            <FaceStack
+                              people={[summary.myClaim, ...summary.others].filter(Boolean).map((c) => ({ id: c.userId, name: c.by || '?' }))}
+                            />
+                          )}
+                          <p>
                           {[
                             summary.myClaim && `You: ${denomLabel(summary.myClaim.denom)}${summary.myClaim.bought ? ' (bought)' : ''}`,
                             ...summary.others.map((c) => `${c.by}: ${denomLabel(c.denom)}${c.bought ? ' (bought)' : ''}`),
@@ -3308,23 +3449,24 @@ const GiftColumn = memo(function GiftColumn({
                             .filter(Boolean)
                             .join(' · ')}
                           {!summary.isFullyClaimed && ` · ${formatRemainingFraction(summary.remainingUnits)}`}
-                        </p>
+                          </p>
+                        </div>
                       )}
                     </div>
 
-                    <div className="px-4 pb-4 space-y-2">
-                      {canEditColumnItems && (
+                    <div className={`px-4 space-y-2 ${canEditColumnItems && !(isKid && !item.isSecret) ? (selectMode ? 'pb-3' : 'pb-1.5') : 'pb-4'}`}>
+                      {canEditColumnItems && !selectMode && (
                         confirmDeleteId === item.id ? (
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-medium text-rose-600">Delete this item?</span>
+                            <span className="font-medium text-sm text-rose-600">Remove it?</span>
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => runItemAction(item.id, () => onDeleteItem(item.id))}
-                                className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                                onClick={() => runItemAction(item.id, () => deleteItem(item.id))}
+                                className="px-4 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-medium cursor-pointer"
                               >
-                                {isBusy ? 'Deleting...' : 'Yes, Delete'}
+                                {isBusy ? 'Removing...' : 'Remove'}
                               </button>
                               <button
                                 type="button"
@@ -3334,22 +3476,22 @@ const GiftColumn = memo(function GiftColumn({
                                   color: 'var(--vw-text)',
                                   borderColor: 'var(--vw-border)',
                                 }}
-                                className="px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer"
+                                className="px-4 min-h-11 rounded-lg border text-sm cursor-pointer"
                               >
                                 Cancel
                               </button>
                             </div>
                           </div>
                         ) : (
-                          <div className="flex items-center gap-5">
+                          <div className="flex items-center gap-1 -ml-2 -mr-3">
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => startEditing(item)}
                               style={{ color: 'var(--vw-muted)' }}
-                              className="text-xs hover:opacity-80 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer"
+                              className="px-2 min-h-11 text-sm hover:opacity-80 disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil className="w-4 h-4" />
                               <span>Edit</span>
                             </button>
                             {!item.isSecret && (
@@ -3357,24 +3499,26 @@ const GiftColumn = memo(function GiftColumn({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => toggleMostWanted(item)}
-                                aria-pressed={Boolean(item.isMostWanted)}
-                                className={`text-xs disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer ${
-                                  item.isMostWanted ? 'text-amber-600 font-semibold' : 'text-(--vw-muted) hover:opacity-80'
+                                aria-pressed={starred}
+                                className={`px-2 min-h-11 text-sm inline-flex items-center gap-1.5 cursor-pointer ${
+                                  starred ? 'text-amber-600 font-medium' : 'text-(--vw-muted) hover:opacity-80'
                                 }`}
                               >
-                                <Star className={`w-3.5 h-3.5 ${item.isMostWanted ? 'fill-current' : ''}`} />
-                                <span>{item.isMostWanted ? 'Most wanted' : 'Star'}</span>
+                                <SwapIcon on={starred} off={Star} onIcon={Star} onClass="fill-current" />
+                                <span>{starred ? 'Most wanted' : 'Star'}</span>
                               </button>
                             )}
-                            {discussBtn(item)}
+                            {!(isKid && !item.isSecret) && discussBtn(item)}
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => setConfirmDeleteId(item.id)}
-                              className="text-xs text-rose-600/80 hover:text-rose-700 disabled:opacity-40 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                              aria-label={`Remove ${item.title}`}
+                              title="Remove"
+                              style={{ color: 'var(--vw-muted)' }}
+                              className="w-11 h-11 rounded-full disabled:opacity-40 flex items-center justify-center cursor-pointer ml-auto"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Remove</span>
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
                         )
@@ -3384,21 +3528,21 @@ const GiftColumn = memo(function GiftColumn({
                           {summary.myClaim ? (
                             confirmDeleteId === item.id ? (
                               <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-medium text-rose-600">Delete secret gift?</span>
+                                <span className="font-medium text-sm text-rose-600">Remove it?</span>
                                 <div className="flex items-center gap-1.5">
                                   <button
                                     type="button"
                                     disabled={isBusy}
-                                    onClick={() => runItemAction(item.id, () => onDeleteItem(item.id))}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-semibold cursor-pointer"
+                                    onClick={() => runItemAction(item.id, () => deleteItem(item.id))}
+                                    className="px-4 min-h-11 rounded-lg bg-rose-600 text-white text-sm font-medium cursor-pointer"
                                   >
-                                    Yes, Delete
+                                    Remove
                                   </button>
                                   <button
                                     type="button"
                                     onClick={() => setConfirmDeleteId('')}
                                     style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)' }}
-                                    className="px-2.5 py-1 rounded-lg text-[11px] cursor-pointer"
+                                    className="px-4 min-h-11 rounded-lg text-sm cursor-pointer"
                                   >
                                     Cancel
                                   </button>
@@ -3408,7 +3552,7 @@ const GiftColumn = memo(function GiftColumn({
                               (() => {
                                 const money = getMoney(item, currentUser.id);
                                 const bought = Boolean(summary.myClaim.bought);
-                                const linkBtn = 'text-xs underline underline-offset-2 cursor-pointer disabled:opacity-40';
+                                const linkBtn = 'min-h-11 text-sm underline underline-offset-2 cursor-pointer disabled:opacity-40';
                                 const primary = {
                                   backgroundColor: 'var(--vw-accent)',
                                   color: 'var(--vw-on-accent)',
@@ -3442,14 +3586,15 @@ const GiftColumn = memo(function GiftColumn({
                                         </div>
                                       ))}
 
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                       {!money.buyerId ? (
                                         <button
                                           type="button"
                                           disabled={isBusy}
                                           onClick={() => runItemAction(item.id, () => onMarkBought(item))}
                                           style={primary}
-                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                          aria-busy={isBusy}
+                                    className="vw-btn w-full"
                                         >
                                           I bought it
                                         </button>
@@ -3459,7 +3604,8 @@ const GiftColumn = memo(function GiftColumn({
                                           disabled={isBusy}
                                           onClick={() => runItemAction(item.id, () => onPayBuyer(item))}
                                           style={primary}
-                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                          aria-busy={isBusy}
+                                    className="vw-btn w-full"
                                         >
                                           I paid {money.buyerName}
                                           {money.myAmount !== null ? ` ${formatMoney(money.myAmount)}` : ''}
@@ -3470,7 +3616,8 @@ const GiftColumn = memo(function GiftColumn({
                                           disabled={isBusy}
                                           onClick={() => runItemAction(item.id, () => onMarkGiven(item))}
                                           style={primary}
-                                          className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                          aria-busy={isBusy}
+                                    className="vw-btn w-full"
                                         >
                                           Mark as given
                                         </button>
@@ -3482,7 +3629,7 @@ const GiftColumn = memo(function GiftColumn({
                                           disabled={isBusy}
                                           onClick={() => runItemAction(item.id, () => onUndoBought(item))}
                                           style={{ color: 'var(--vw-muted)' }}
-                                          className={`${linkBtn} shrink-0`}
+                                          className={`${linkBtn} mr-auto`}
                                         >
                                           Undo
                                         </button>
@@ -3492,7 +3639,7 @@ const GiftColumn = memo(function GiftColumn({
                                           disabled={isBusy}
                                           onClick={() => runItemAction(item.id, () => onReleaseShare(item))}
                                           style={{ color: 'var(--vw-muted)' }}
-                                          className={`${linkBtn} shrink-0`}
+                                          className={`${linkBtn} mr-auto`}
                                         >
                                           Give up my {denomLabel(summary.myClaim.denom)}
                                         </button>
@@ -3505,9 +3652,10 @@ const GiftColumn = memo(function GiftColumn({
                                           disabled={isBusy}
                                           onClick={() => setConfirmDeleteId(item.id)}
                                           title="Delete secret gift"
-                                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 cursor-pointer"
+                                          aria-label={`Remove ${item.title}`}
+                                          className="w-11 h-11 -mx-2 shrink-0 rounded-lg text-rose-600 flex items-center justify-center disabled:opacity-40 cursor-pointer"
                                         >
-                                          <Trash2 className="w-3.5 h-3.5" />
+                                          <Trash2 className="w-4 h-4" />
                                         </button>
                                       )}
                                     </div>
@@ -3523,9 +3671,9 @@ const GiftColumn = memo(function GiftColumn({
                                   color: 'var(--vw-muted)',
                                   borderRadius: 'var(--vw-r-btn)',
                                 }}
-                                className="flex-1 py-1.5 px-3 text-xs font-medium text-center"
+                                className="flex-1 min-h-11 text-sm font-medium flex items-center"
                               >
-                                Fully Claimed
+                                All taken
                               </div>
                               {discussBtn(item)}
                             </div>
@@ -3542,7 +3690,8 @@ const GiftColumn = memo(function GiftColumn({
                                       color: 'var(--vw-on-accent)',
                                       borderRadius: 'var(--vw-r-btn)',
                                     }}
-                                    className="flex-1 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                                    aria-busy={isBusy}
+                                    className="vw-btn flex-1 min-w-0 px-3!"
                                   >
                                     I'll get this
                                   </button>
@@ -3552,14 +3701,14 @@ const GiftColumn = memo(function GiftColumn({
                                   onClick={() => setSplitOpenId((cur) => (cur === item.id ? '' : item.id))}
                                   aria-expanded={splitOpenId === item.id}
                                   style={{ color: 'var(--vw-muted)' }}
-                                  className="hit text-xs underline underline-offset-2 cursor-pointer shrink-0"
+                                  className="min-h-11 px-1 text-sm underline underline-offset-2 cursor-pointer shrink-0"
                                 >
                                   {summary.availableDenoms.includes(1) ? 'Split it' : 'Take a share'}
                                 </button>
                                 {discussBtn(item)}
                               </div>
                               {splitOpenId === item.id && (
-                                <div className="flex items-center gap-2">
+                                <div className="vw-reveal flex items-center gap-2">
                                   {[
                                     { denom: 2, label: 'Half' },
                                     { denom: 3, label: 'A third' },
@@ -3577,7 +3726,7 @@ const GiftColumn = memo(function GiftColumn({
                                           color: canTake ? 'var(--vw-text)' : 'var(--vw-muted)',
                                           borderRadius: 'var(--vw-r-btn)',
                                         }}
-                                        className="flex-1 py-1.5 text-xs border disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                                        className="flex-1 min-h-11 text-sm border disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                                       >
                                         {opt.label}
                                       </button>
@@ -3634,182 +3783,6 @@ const GiftColumn = memo(function GiftColumn({
         </div>
       )}
 
-      {adding && (
-      <form
-        ref={addFormRef}
-        onSubmit={handleSubmit}
-        style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)' }}
-        className="p-3 border-t space-y-2"
-      >
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setAdding(false)}
-            aria-label="Close add form"
-            style={{ color: 'var(--vw-muted)' }}
-            className="order-2 p-1 -m-1 cursor-pointer"
-          >
-            <ChevronUp className="w-4 h-4" />
-          </button>
-          <span style={{ color: 'var(--vw-text)' }} className="text-xs font-semibold flex items-center gap-1.5">
-            {isOwnList ? (
-              <>
-                <Sparkles style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
-                <span>Add to My Wishlist</span>
-              </>
-            ) : isKid && isManagerOfKid ? (
-              <>
-                <Baby style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
-                <span>Add to {member.name}'s Kid List</span>
-              </>
-            ) : (
-              <>
-                <Lock style={{ color: 'var(--vw-accent)' }} className="w-3.5 h-3.5" />
-                <span>Add Secret Off-List Gift</span>
-              </>
-            )}
-          </span>
-        </div>
-
-        <div>
-          <input
-            type="text"
-            inputMode="url"
-            autoCapitalize="off"
-            autoCorrect="off"
-            placeholder="Paste a link to fill in the rest"
-            value={link}
-            onChange={(e) => {
-              setLink(e.target.value);
-              lastLookedRef.current = '';
-            }}
-            onBlur={() => lookupLink(link, fillAdd)}
-            onPaste={(e) => {
-              const pasted = e.clipboardData?.getData('text') || '';
-              setTimeout(() => lookupLink(pasted, fillAdd), 0);
-            }}
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="w-full px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-          {(looking || lookupMsg) && (
-            <p style={{ color: 'var(--vw-muted)' }} className="mt-1 text-[11px] flex items-center gap-1.5">
-              {looking && <Loader2 className="w-3 h-3 animate-spin" />}
-              {looking ? 'Looking up the details...' : lookupMsg}
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            placeholder={
-              isOwnList
-                ? 'Gift idea name...'
-                : isKid && isManagerOfKid
-                ? `Gift idea for ${member.name}...`
-                : `Off-list gift for ${member.name} (hidden)...`
-            }
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="flex-1 min-w-0 px-3 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-          <PhotoPicker
-            file={photo}
-            existingUrl={fetchedImage}
-            onPick={setPhoto}
-            onClear={() => {
-              setPhoto(null);
-              setFetchedImage('');
-            }}
-            onError={setColumnError}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5">
-          <input
-            type="text"
-            inputMode="decimal"
-            placeholder="Price"
-            value={price}
-            onChange={(e) => setPrice(sanitizePriceInput(e.target.value))}
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-          <input
-            type="text"
-            placeholder="Size / color / note"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="w-full px-2.5 py-1.5 text-base sm:text-xs border focus:outline-none"
-          />
-        </div>
-
-        {!canEditColumnItems && (
-          <select
-            value={selectedDenom}
-            onChange={(e) => setSelectedDenom(Number(e.target.value))}
-            aria-label="Your split share"
-            style={{
-              backgroundColor: 'var(--vw-input)',
-              borderColor: 'var(--vw-border)',
-              color: 'var(--vw-text)',
-              borderRadius: 'var(--vw-r-btn)',
-            }}
-            className="w-full px-2 py-1.5 text-base sm:text-xs border focus:outline-none"
-          >
-            {SHARE_OPTIONS.map((opt) => (
-              <option key={opt.denom} value={opt.denom}>
-                Claim {opt.label}
-              </option>
-            ))}
-          </select>
-        )}
-
-        <button
-          type="submit"
-          disabled={!title.trim() || submitting}
-          style={{
-            backgroundColor: 'var(--vw-primary)',
-            color: '#FFFFFF',
-            borderRadius: 'var(--vw-r-btn)',
-          }}
-          className="w-full py-2 px-3 disabled:opacity-40 text-xs font-medium flex items-center justify-center gap-1.5 transition hover:opacity-95 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>
-            {submitting
-              ? 'Saving...'
-              : isOwnList
-              ? 'Add to Wishlist'
-              : isKid && isManagerOfKid
-              ? `Add to ${member.name}'s List`
-              : 'Log Secret Gift'}
-          </span>
-        </button>
-      </form>
-      )}
       </div>
 
     </section>
@@ -3853,6 +3826,8 @@ export default function App() {
     () => localStorage.getItem('velvet_active_board_id') || ''
   );
   const [realItems, setItems] = useState([]);
+  const [loadedBoardId, setLoadedBoardId] = useState(''); // whose gifts have arrived
+  const [allNudges, setAllNudges] = useState(false);
   const items = tourData ? tourData.items : realItems;
   const [loadingBoards, setLoadingBoards] = useState(false);
 
@@ -3943,6 +3918,7 @@ export default function App() {
     root.style.colorScheme = theme.dark ? 'dark' : 'light';
     document.body.style.backgroundColor = theme.primary;
     if (theme.glass) root.setAttribute('data-glass', ''); else root.removeAttribute('data-glass');
+    root.toggleAttribute('data-dark', Boolean(theme.dark));
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', theme.primary);
   }, [theme.primary, theme.dark, theme.glass]);
@@ -4241,6 +4217,7 @@ export default function App() {
       } catch (err) {
         console.error('Failed to load items:', err);
       }
+      if (!cancelled) setLoadedBoardId(currentBoard.id);
     };
 
     fetchItems();
@@ -4627,6 +4604,7 @@ export default function App() {
   }, [tourStep]);
 
   // Birthday nudges for everyone except the birthday person themselves.
+  const giftsLoading = Boolean(currentBoard) && currentBoard.id !== TOUR_BOARD_ID && loadedBoardId !== currentBoard.id;
   const birthdayNudges = useMemo(() => {
     return upcomingBirthdays
       .filter((entry) => entry.member.isKid || entry.member.id !== user?.id)
@@ -4635,7 +4613,9 @@ export default function App() {
         hasMyGift: (itemsByRecipient[entry.member.id] || []).some(
           (item) => Array.isArray(item.claims) && item.claims.some((c) => c.userId === user?.id)
         ),
-      }));
+      }))
+      // Soonest first, and people you have nothing for yet before the ones you do.
+      .sort((a, b) => a.info.daysUntil - b.info.daysUntil || a.hasMyGift - b.hasMyGift);
   }, [upcomingBirthdays, itemsByRecipient, user?.id]);
 
   const formatBirthday = (m, d) => `${m} ${String(d).padStart(2, '0')}`;
@@ -5160,6 +5140,7 @@ export default function App() {
       const created = await pb.collection('items').create(photo ? toFormData({ ...payload, photo }) : payload);
       rememberMine(created.id);
       setItems((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, created]));
+      toast(`Added ${created.title}`);
     },
     [currentBoard?.id, user]
   );
@@ -5206,6 +5187,7 @@ export default function App() {
       const nextClaims = [...existingClaims, { userId: user.id, by: user.name, denom }];
       const updated = await pb.collection('items').update(item.id, { claims: nextClaims });
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      toast(denom > 1 ? `You're sharing ${item.title}` : `You're getting ${item.title}`);
     },
     [user]
   );
@@ -5228,6 +5210,7 @@ export default function App() {
       }
       const updated = await pb.collection('items').update(item.id, update);
       setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+      toast(`You gave up ${item.title}`);
     },
     [user]
   );
@@ -5258,7 +5241,7 @@ export default function App() {
         if (ps?.buyer && ps.buyer !== user.id) throw new Error(`${ps.buyerName || 'Someone'} already bought this.`);
         mine.bought = true;
         return { claims, paidSplits: { buyer: user.id, buyerName: user.name, paid: ps?.paid || {} } };
-      }),
+      }).then(() => toast(`Bought ${item.title}`)),
     [saveItemChange, user]
   );
 
@@ -5270,7 +5253,7 @@ export default function App() {
         mine.bought = true;
         ps.paid[user.id] = true;
         return { claims, paidSplits: ps };
-      }),
+      }).then(() => toast(`Paid your share of ${item.title}`)),
     [saveItemChange, user]
   );
 
@@ -5304,7 +5287,8 @@ export default function App() {
   );
 
   const handleMarkGiven = useCallback(
-    (item) => saveItemChange(item, () => ({ givenYear: new Date().getFullYear() })),
+    (item) =>
+      saveItemChange(item, () => ({ givenYear: new Date().getFullYear() })).then(() => toast(`${item.title} is given`)),
     [saveItemChange]
   );
   const handleUndoGiven = useCallback((item) => saveItemChange(item, () => ({ givenYear: 0 })), [saveItemChange]);
@@ -5312,12 +5296,14 @@ export default function App() {
   const handleDeleteItem = useCallback(async (itemId) => {
     await pb.collection('items').delete(itemId);
     setItems((prev) => prev.filter((i) => i.id !== itemId));
+    toast('Gift removed');
   }, []);
 
   const handleBulkDeleteItems = useCallback(async (itemIds) => {
     await Promise.all(itemIds.map((id) => pb.collection('items').delete(id)));
     const idSet = new Set(itemIds);
     setItems((prev) => prev.filter((i) => !idSet.has(i.id)));
+    toast(itemIds.length === 1 ? 'Gift removed' : `${itemIds.length} gifts removed`);
   }, []);
 
   const handleSignOut = () => {
@@ -5347,6 +5333,7 @@ export default function App() {
       scrollRafRef.current = null;
       const container = boardRef.current;
       if (!container) return;
+      applyDepth(container, !theme.easyMode);
       const center = container.scrollLeft + container.clientWidth / 2;
       let closestIdx = 0;
       let closestDist = Infinity;
@@ -5369,6 +5356,12 @@ export default function App() {
       if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
     };
   }, []);
+  useEffect(() => {
+    const refresh = () => applyDepth(boardRef.current, !theme.easyMode);
+    refresh();
+    window.addEventListener('resize', refresh);
+    return () => window.removeEventListener('resize', refresh);
+  }, [boardColumns, theme.easyMode, loadingBoards]);
 
   const copyBoardCode = () => {
     if (!currentBoard) return;
@@ -5805,6 +5798,7 @@ export default function App() {
   return (
     <div style={themeVars} className={`h-[100dvh] flex flex-col relative overflow-hidden ${theme.easyMode ? 'vw-easy' : ''}`}>
       <div id="vw-portal" />
+      <Toaster />
       {recoverySheetEl}
       {tourOn && TOUR_STEPS[tourStep] && (
         <TourOverlay
@@ -5920,7 +5914,7 @@ export default function App() {
             </select>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center shrink-0 -mr-2">
             <div className="relative">
               <button
                 type="button"
@@ -5928,7 +5922,7 @@ export default function App() {
                 aria-expanded={showActivity}
                 aria-label={activity.length ? `Activity, ${activity.length} items` : 'Activity'}
                 data-tour="bell"
-                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
+                className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
               >
                 <Bell className="w-5 h-5" />
                 {activity.length > 0 && (
@@ -5939,7 +5933,7 @@ export default function App() {
               </button>
               {showActivity && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setShowActivity(false)} />
+                  {createPortal(<div className="vw-dim fixed inset-0 z-[15] bg-black/30" onClick={() => setShowActivity(false)} />, document.body)}
                   <div
                     role="dialog"
                     aria-label="Activity"
@@ -5980,12 +5974,12 @@ export default function App() {
                 onClick={() => setShowShopping(true)}
                 aria-label={shoppingCount > 0 ? `Shopping list, ${shoppingCount} to buy` : 'Shopping list'}
                 data-tour="shop"
-                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
+                className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
               >
                 <ShoppingBag className="w-5 h-5" />
                 {shoppingCount > 0 && (
                   <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-                    {shoppingCount}
+                    <RollingNumber value={shoppingCount} />
                   </span>
                 )}
               </button>
@@ -5994,7 +5988,7 @@ export default function App() {
               type="button"
               onClick={() => setShowThemeDrawer(true)}
               aria-label="Change theme"
-              className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
+              className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
             >
               <Palette className="w-5 h-5" />
             </button>
@@ -6006,13 +6000,13 @@ export default function App() {
                 aria-haspopup="menu"
                 aria-label="Menu"
                 data-tour="menu"
-                className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
+                className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
               {showBoardMenu && (
                 <>
-                  <div className="fixed inset-0 z-40" onClick={() => setShowBoardMenu(false)} />
+                  {createPortal(<div className="vw-dim fixed inset-0 z-[15] bg-black/30" onClick={() => setShowBoardMenu(false)} />, document.body)}
                   <div
                     role="menu"
                     style={{ backgroundColor: 'var(--vw-card)', color: 'var(--vw-text)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-inner)' }}
@@ -6112,11 +6106,13 @@ export default function App() {
       {!dismissedNotice && birthdayNudges.length > 0 && (
         <div
           style={{ backgroundColor: 'var(--vw-surface)', borderColor: 'var(--vw-border)', color: 'var(--vw-text)' }}
-          className="px-4 py-2 text-sm relative z-10 border-b"
+          className="px-4 py-1 text-sm relative z-10 border-b"
         >
-          <div className="max-w-7xl mx-auto flex items-start justify-between gap-2">
-            <div className="flex-1 space-y-1">
-              {birthdayNudges.map((entry) => {
+          <div className={`max-w-7xl mx-auto flex justify-between ${allNudges ? 'items-start' : 'items-center'}`}>
+            <div className="flex-1 min-w-0">
+              {giftsLoading ? (
+                <div className="min-h-11 flex items-center"><div className="vw-skel h-4 w-3/5" /></div>
+              ) : (allNudges ? birthdayNudges : birthdayNudges.slice(0, 1)).map((entry) => {
                 const when = entry.info.isToday
                   ? 'is today'
                   : entry.info.daysUntil === 1
@@ -6127,7 +6123,7 @@ export default function App() {
                     key={entry.member.id}
                     type="button"
                     onClick={() => scrollToColumn(entry.idx)}
-                    className="w-full flex items-center gap-2 py-1 text-left cursor-pointer"
+                    className="w-full min-h-11 flex items-center gap-2 text-left leading-snug cursor-pointer"
                   >
                     <Cake style={{ color: 'var(--vw-accent)' }} className="w-4 h-4 shrink-0" />
                     <span className="flex-1 min-w-0">
@@ -6140,17 +6136,27 @@ export default function App() {
                           : 'Nothing from you yet.'}
                       </span>
                     </span>
-                    <ChevronRight style={{ color: 'var(--vw-muted)' }} className="w-4 h-4 shrink-0" />
                   </button>
                 );
               })}
             </div>
+            {birthdayNudges.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setAllNudges((v) => !v)}
+                aria-expanded={allNudges}
+                style={{ color: 'var(--vw-muted)' }}
+                className="min-h-11 px-2 shrink-0 whitespace-nowrap underline underline-offset-2 cursor-pointer"
+              >
+                {allNudges ? 'Less' : `${birthdayNudges.length - 1} more`}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDismissedNotice(true)}
               aria-label="Hide birthday reminders for today"
               style={{ color: 'var(--vw-muted)' }}
-              className="p-1.5 -mr-1.5 cursor-pointer shrink-0"
+              className="w-11 h-11 -mr-3 flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -6163,7 +6169,7 @@ export default function App() {
         className="border-b px-4 relative z-10"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          <div role="tablist" className="flex items-center gap-6 overflow-x-auto">
+          <div role="tablist" className="vw-tabs flex items-center gap-6 overflow-x-auto">
             {boardColumns.map((member, idx) => {
               const isMe = !member.isKid && member.id === user.id;
               const isActive = idx === activeColumnIdx;
@@ -6227,9 +6233,18 @@ export default function App() {
       </div>
 
       {loadingBoards && !currentBoard ? (
-        <div className="flex-1 flex items-center justify-center text-sm opacity-75 gap-2 relative z-10">
-          <Loader2 className="w-4 h-4 animate-spin" />
-          <span>Loading your family boards...</span>
+        <div className="flex-1 min-h-0 overflow-hidden flex gap-4 px-4 py-5 max-w-7xl w-full mx-auto relative z-10">
+          {[0, 1, 2].map((n) => (
+            <div
+              key={n}
+              style={{ backgroundColor: 'var(--vw-card)', borderColor: 'var(--vw-border)', borderRadius: 'var(--vw-r-card)' }}
+              className="shrink-0 w-[88vw] sm:w-[375px] h-fit border p-4 space-y-4"
+            >
+              <div className="vw-skel h-6 w-2/5" />
+              <div className="vw-skel h-12" />
+              <GiftSkeletons />
+            </div>
+          ))}
         </div>
       ) : (
         <main
@@ -6264,6 +6279,7 @@ export default function App() {
               onDeleteMessage={handleDeleteMessage}
               easyMode={Boolean(theme.easyMode)}
               newIds={newIdsByColumn[member.id]}
+              loading={giftsLoading}
               onSaveProfile={handleSaveProfile}
             />
           ))}
@@ -6347,7 +6363,7 @@ export default function App() {
                   type="submit"
                   disabled={kidSubmitting || !kidName.trim()}
                   style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-                  className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-semibold cursor-pointer"
+                  className="w-full min-h-12 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer"
                 >
                   {kidSubmitting ? 'Adding Kid...' : '+ Add Kid Account Column'}
                 </button>
@@ -6496,7 +6512,7 @@ export default function App() {
                   disabled={importBusy}
                   onClick={handleImportLists}
                   style={{ backgroundColor: 'var(--vw-primary)', color: '#FFFFFF' }}
-                  className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-semibold cursor-pointer"
+                  className="w-full min-h-12 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer"
                 >
                   {importBusy ? 'Importing…' : `Import ${importLists.filter((l) => !importSkip[l.id]).length} lists`}
                 </button>
@@ -6740,7 +6756,7 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={resetTheme}
+                  onClick={(e) => wipeFrom(e, resetTheme)}
                   className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
                 >
                   <RotateCcw className="w-3 h-3" />
@@ -6834,7 +6850,7 @@ export default function App() {
                       <button
                         key={preset.id}
                         type="button"
-                        onClick={() => applyPreset(preset)}
+                        onClick={(e) => wipeFrom(e, () => applyPreset(preset))}
                         style={{
                           backgroundColor: preset.bg,
                           backgroundImage: preset.scene ? sceneUrl(preset.scene, false) : preset.bgCss || 'none',
@@ -7119,7 +7135,7 @@ export default function App() {
                     type="submit"
                     disabled={modalSubmitting}
                     style={{ backgroundColor: 'var(--vw-accent)', color: 'var(--vw-on-accent)' }}
-                    className="w-full py-2.5 rounded-xl disabled:opacity-50 text-xs font-medium cursor-pointer"
+                    className="w-full min-h-12 rounded-xl disabled:opacity-50 text-sm font-semibold cursor-pointer"
                   >
                     {modalSubmitting
                       ? 'Saving...'
