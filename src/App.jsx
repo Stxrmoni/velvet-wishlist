@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, memo } from '
 import { createPortal } from 'react-dom';
 import PocketBase from 'pocketbase';
 import { sceneUrl } from './scenes.js';
+import { BellButton } from './bell.jsx';
 import { wipeFrom, RollingNumber, DecodeText, DrawnCheck, FaceStack, Toaster, toast, SwipeRow, foldAway, applyDepth, useDragOrder } from './motion.jsx';
 import {
   EyeOff,
@@ -28,7 +29,6 @@ import {
   ArrowUpDown,
   CheckSquare,
   Square,
-  Bell,
   UserPlus,
   ShieldCheck,
   Baby,
@@ -4474,6 +4474,7 @@ export default function App() {
       rows.push({
         key: `new-${col.id}`,
         kind: 'new',
+        marks: Array.from(ids),
         text: `${ids.size} new ${ids.size === 1 ? 'idea' : 'ideas'} on ${col.name}'s list`,
         idx: boardColumns.indexOf(col),
       });
@@ -4488,6 +4489,8 @@ export default function App() {
           rows.push({
             key: `owed-${it.id}-${o.userId}`,
             kind: 'money',
+            marks: [`owed-${it.id}-${o.userId}`],
+            quiet: true, // comes from you buying it
             text: `${o.by} owes you${o.amount !== null ? ` ${formatMoney(o.amount)}` : ''} for ${it.title}`,
             idx,
           });
@@ -4497,6 +4500,7 @@ export default function App() {
           rows.push({
             key: `owe-${it.id}`,
             kind: 'money',
+            marks: [`owe-${it.id}`],
             text: `You owe ${m.buyerName}${m.myAmount !== null ? ` ${formatMoney(m.myAmount)}` : ''} for ${it.title}`,
             idx,
           });
@@ -5139,7 +5143,8 @@ export default function App() {
       };
       const created = await pb.collection('items').create(photo ? toFormData({ ...payload, photo }) : payload);
       rememberMine(created.id);
-      setItems((prev) => (prev.some((i) => i.id === created.id) ? prev : [...prev, created]));
+      // Always a new list, so the "new" markers notice this one is yours even if the live update came first.
+      setItems((prev) => [...prev.filter((i) => i.id !== created.id), created]);
       toast(`Added ${created.title}`);
     },
     [currentBoard?.id, user]
@@ -5916,21 +5921,13 @@ export default function App() {
 
           <div className="flex items-center shrink-0 -mr-2">
             <div className="relative">
-              <button
-                type="button"
-                onClick={() => setShowActivity((v) => !v)}
-                aria-expanded={showActivity}
-                aria-label={activity.length ? `Activity, ${activity.length} items` : 'Activity'}
-                data-tour="bell"
-                className="w-11 h-11 rounded-full flex items-center justify-center hover:bg-white/10 cursor-pointer relative"
-              >
-                <Bell className="w-5 h-5" />
-                {activity.length > 0 && (
-                  <span className="absolute top-1.5 right-1.5 min-w-4 h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
-                    {activity.length}
-                  </span>
-                )}
-              </button>
+              <BellButton
+                rows={activity}
+                ready={Boolean(currentBoard) && !giftsLoading}
+                storeKey={`velvet_bell_${currentBoard?.id || ''}_${user?.id || ''}`}
+                open={showActivity}
+                onToggle={() => setShowActivity((v) => !v)}
+              />
               {showActivity && (
                 <>
                   {createPortal(<div className="vw-dim fixed inset-0 z-[15] bg-black/30" onClick={() => setShowActivity(false)} />, document.body)}
