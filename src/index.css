@@ -118,6 +118,11 @@ html[data-glass] .fixed.inset-0 > div[style*="var(--vw-card)"] {
   .vw-face, .vw-toast { transition: none; }
 }
 
+.vw-switch, .vw-switch > * { transition: background-color 200ms, transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .vw-switch, .vw-switch > * { transition: none; }
+}
+
 /* ---- Bell ---- */
 .vw-badge { transition: transform 180ms ease-in; }
 @media (prefers-reduced-motion: no-preference) {
